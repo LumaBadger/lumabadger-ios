@@ -126,23 +126,43 @@ TabView
 
 ## 8. MVP Implementation Roadmap
 
-- [ ] **Milestone 1: Project Setup & Networking**
-  - Scaffold SwiftUI Xcode project with iOS 17+ deployment target.
-  - Implement `OpenVideoAPIClient` with async/await.
-  - Implement Bonjour discovery service using `NWBrowser`.
+- [ ] **Milestone 1: Project Setup, Networking & Server Management**
+  - Scaffold SwiftUI Xcode project with iOS 17+ deployment target and Swift 6 mode.
+  - Implement `OpenVideoAPIClient` supporting both HTTP (LAN/VPN) and HTTPS (remote) base URLs.
+  - Implement local discovery listener via `NWBrowser` (`_openvideo._tcp.local`).
+  - **Manual / Remote Server Entry:**
+    - Build "Add Server Manually" sheet accepting custom Host/IP, Port, and Scheme (`http://` or `https://`).
+    - Support Tailscale MagicDNS hostnames (e.g., `https://jesse-mac.tailscale.net:8080`), raw LAN/VPN IPs, and public DDNS domains.
+    - Persist saved server bookmarks (name, base URL, device token) in local SQLite (`GRDB.swift`).
+  - Implement 6-digit PIN pairing UI sheet connecting to `POST /api/v1/auth/pair` and store returned client token in iOS Keychain.
+
 - [ ] **Milestone 2: Navigation & Browsing UI**
-  - Build Source folder list and drill-down file browser views.
-  - Build lazy-loaded image views for progressive thumbnail loading.
-- [ ] **Milestone 3: AVPlayer Video Engine**
-  - Integrate custom `VideoPlayerView` using `AVPlayerLayer`.
-  - Handle portrait (9:16), landscape (16:9), and square videos with `.resizeAspect`.
-  - Implement 15-second progress heartbeat and resume prompt dialogs.
-- [ ] **Milestone 4: Subtitles & Audio Player**
-  - Support WebVTT subtitle track selection.
-  - Add native audio playback with background audio and Lock Screen `MPNowPlayingInfoCenter` integration.
+  - Build Server Switcher / Connection Status header.
+  - Source directory list and drill-down file browser views.
+  - Lazy-loaded asynchronous image views for progressive thumbnail loading.
+
+- [ ] **Milestone 3: AVPlayer Video Engine & Multi-Orientation**
+  - Integrate custom `VideoPlayerView` using `AVPlayerLayer` wrapped in SwiftUI.
+  - Dynamic aspect ratio handling:
+    - Portrait video (9:16) with vertical layout.
+    - Landscape video (16:9) with rotation/widescreen layout.
+    - Square and arbitrary aspect ratios with `.resizeAspect` letterboxing/pillarboxing.
+  - Heartbeat progress tracking (`PUT /api/v1/history/{media_id}`) every 15 seconds, on pause, and on dismiss.
+  - Resume playback prompt (under 30s = restart; 30s to 90% = prompt resume; >90% = completed).
+
+- [ ] **Milestone 4: Subtitles & Background Audio Player**
+  - In-player audio track and WebVTT subtitle track selector.
+  - Dedicated Audio Player view for music and audio files (MP3, M4A, FLAC, WAV).
+  - Background audio mode with `AVAudioSession` category `.playback`.
+  - Lock Screen and Control Center playback controls via `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`.
+
 - [ ] **Milestone 5: Offline Downloads**
-  - Background downloads via `URLSessionDownloadTask`.
-  - Offline media browser and local player.
-- [ ] **Milestone 6: StoreKit 2 & Polish**
-  - Integrate Tip Jar sheet using StoreKit 2.
-  - Final UI polish and remote connection testing.
+  - Background download manager using `URLSessionConfiguration.background(withIdentifier:)`.
+  - Download state tracking (pending, downloading, paused, completed) stored in SQLite via GRDB.
+  - Dedicated "Downloads" tab displaying local media library and storage usage bar.
+  - Local offline video player bypassing server endpoints.
+
+- [ ] **Milestone 6: StoreKit 2 Voluntary Tips & Final Polish**
+  - Voluntary tip jar sheet using StoreKit 2 (`openvideo.tip.coffee` and `openvideo.tip.annual`).
+  - End-to-end verification over both local Bonjour and remote Tailscale/HTTPS connections.
+  - App Store readiness, app icons, and accessibility labels.
