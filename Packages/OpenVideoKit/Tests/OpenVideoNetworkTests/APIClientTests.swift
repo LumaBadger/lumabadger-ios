@@ -122,12 +122,49 @@ final class APIClientTests: XCTestCase {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
             XCTAssertEqual(object["pin"], "482913")
             XCTAssertEqual(object["device_name"], "Test iPhone")
-            return self.response(for: request, json: #"{"client_token":"abc123","server_name":"Living Room","server_id":"srv-1"}"#)
+            return self.response(for: request, json: #"{"client_token":"abc123","device_id":"d1","device_name":"Test iPhone","server_name":"Living Room","server_id":"srv-1"}"#)
         }
 
         let response = try await makeClient(token: nil).pair(pin: "482913", deviceName: "Test iPhone")
         XCTAssertEqual(response.clientToken, "abc123")
+        XCTAssertEqual(response.deviceID, "d1")
         XCTAssertEqual(response.serverName, "Living Room")
+    }
+
+    func testPairedDevicesDecodeAndRevoke() async throws {
+        var requestedPaths: [String] = []
+        MockURLProtocol.handler = { request in
+            requestedPaths.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+            if request.httpMethod == "DELETE" {
+                let response = HTTPURLResponse(
+                    url: request.url!,
+                    statusCode: 204,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                return (response, Data())
+            }
+            return self.response(for: request, json: """
+            [
+              {
+                "id": "d1",
+                "device_name": "Living Room iPad",
+                "paired_at": 1700000000,
+                "last_seen_at": 1700000100
+              }
+            ]
+            """)
+        }
+
+        let client = makeClient()
+        let devices = try await client.pairedDevices()
+        XCTAssertEqual(devices.count, 1)
+        XCTAssertEqual(devices[0].deviceName, "Living Room iPad")
+        XCTAssertEqual(devices[0].pairedAt.timeIntervalSince1970, 1_700_000_000)
+        XCTAssertEqual(devices[0].lastSeenAt.timeIntervalSince1970, 1_700_000_100)
+
+        try await client.revokeDevice(id: "d1")
+        XCTAssertEqual(requestedPaths, ["GET /api/v1/auth/devices", "DELETE /api/v1/auth/devices/d1"])
     }
 
     func testUnauthorizedErrorSurfacesServerMessage() async {

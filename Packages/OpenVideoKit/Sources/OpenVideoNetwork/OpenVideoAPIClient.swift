@@ -58,6 +58,21 @@ public struct OpenVideoAPIClient: Sendable {
         return try await send(request, as: PairResponse.self)
     }
 
+    public func pairedDevices() async throws -> [PairedDevice] {
+        try await send(
+            try request("GET", path: "api/v1/auth/devices"),
+            as: [PairedDevice].self
+        )
+    }
+
+    public func revokeDevice(id: String) async throws {
+        let request = try request(
+            "DELETE",
+            path: "api/v1/auth/devices/\(pathEscape(id))"
+        )
+        _ = try await sendWithoutContent(request)
+    }
+
     public func browse(path: String) async throws -> DirectoryListing {
         let request = try request(
             "GET",

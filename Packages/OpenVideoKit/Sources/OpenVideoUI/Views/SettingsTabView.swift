@@ -7,6 +7,7 @@ public struct SettingsTabView: View {
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
     @State private var showingPairing = false
     @State private var showingTips = false
+    @State private var pairedDevices: PairedDevicesViewModel?
 
     public init() {}
 
@@ -22,6 +23,46 @@ public struct SettingsTabView: View {
                     } else {
                         Text("Not connected")
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                if app.client != nil {
+                    Section("Paired Devices") {
+                        if let pairedDevices {
+                            if pairedDevices.isLoading && pairedDevices.devices.isEmpty {
+                                ProgressView()
+                            } else if pairedDevices.devices.isEmpty {
+                                Text("No paired devices.")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(pairedDevices.devices) { device in
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(device.deviceName)
+                                            Text("Last seen \(device.lastSeenAt.formatted(date: .abbreviated, time: .shortened))")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if pairedDevices.revokingDeviceID == device.id {
+                                            ProgressView()
+                                        } else {
+                                            Button("Revoke", role: .destructive) {
+                                                Task { await pairedDevices.revoke(device) }
+                                            }
+                                            .buttonStyle(.borderless)
+                                        }
+                                    }
+                                }
+                            }
+                            if let error = pairedDevices.errorMessage {
+                                Text(error)
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                            }
+                        } else {
+                            ProgressView()
+                        }
                     }
                 }
 
@@ -66,6 +107,15 @@ public struct SettingsTabView: View {
                 }
             }
             .navigationTitle("Settings")
+            .task(id: app.activeServer?.id) {
+                guard let client = app.client else {
+                    pairedDevices = nil
+                    return
+                }
+                let model = PairedDevicesViewModel(client: client)
+                pairedDevices = model
+                await model.load()
+            }
             .sheet(isPresented: $showingPairing) {
                 if let server = app.activeServer {
                     PairingSheet(

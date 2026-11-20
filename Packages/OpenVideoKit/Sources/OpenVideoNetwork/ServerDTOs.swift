@@ -29,13 +29,31 @@ public struct ServerInfo: Codable, Hashable, Sendable {
 
 public struct PairResponse: Codable, Hashable, Sendable {
     public var clientToken: String
+    public var deviceID: String?
+    public var deviceName: String?
     public var serverName: String?
     public var serverID: String?
 
-    public init(clientToken: String, serverName: String? = nil, serverID: String? = nil) {
+    public init(
+        clientToken: String,
+        deviceID: String? = nil,
+        deviceName: String? = nil,
+        serverName: String? = nil,
+        serverID: String? = nil
+    ) {
         self.clientToken = clientToken
+        self.deviceID = deviceID
+        self.deviceName = deviceName
         self.serverName = serverName
         self.serverID = serverID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case clientToken
+        case deviceID = "deviceId"
+        case deviceName
+        case serverName
+        case serverID = "serverId"
     }
 }
 
