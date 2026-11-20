@@ -4,8 +4,8 @@ import Observation
 import OpenVideoCore
 import OpenVideoNetwork
 
-/// Drives AVPlayer playback for one media item, including resume decisions
-/// and periodic history heartbeats.
+/// Drives AVPlayer playback for one media item, including resume decisions,
+/// subtitle overlays, now-playing metadata, and history heartbeats.
 @MainActor
 @Observable
 public final class PlaybackController {
@@ -18,6 +18,7 @@ public final class PlaybackController {
 
     public let mediaID: String
     public let title: String
+    public let isAudio: Bool
     public let player = AVPlayer()
 
     public private(set) var status: Status = .idle
@@ -25,25 +26,47 @@ public final class PlaybackController {
     public private(set) var duration: Double = 0
     public private(set) var isPlaying = false
     public private(set) var isBuffering = false
+    public private(set) var videoAspectRatio: Double?
     public private(set) var subtitles: [SubtitleTrack] = []
+    public private(set) var selectedSubtitleID: String?
+    public private(set) var cues: [SubtitleCue] = []
+    public private(set) var subtitleError: String?
     public private(set) var suggestedStart: Double?
     public private(set) var hasEnded = false
     public var gravity: AVLayerVideoGravity = .resizeAspect
 
+    public var activeSubtitleText: String? {
+        cues.last { $0.contains(currentTime) }?.text
+    }
+
     private let client: OpenVideoAPIClient
     private let quality: String?
+    private let subtitleLoader = SubtitleLoader()
+    private let nowPlaying = NowPlayingController()
     private var session: PlaybackSession?
     private var ticker: Task<Void, Never>?
     private var lastHeartbeatPosition: Double = -1
+    private var lastNowPlayingUpdate: Double = -100
     private var didStart = false
+    private var remoteConfigured = false
 
-    public init(mediaID: String, title: String, client: OpenVideoAPIClient, quality: String? = nil) {
+    public init(
+        mediaID: String,
+        title: String,
+        client: OpenVideoAPIClient,
+        quality: String? = nil,
+        isAudio: Bool = false
+    ) {
         self.mediaID = mediaID
         self.title = title
         self.client = client
         self.quality = quality
+        self.isAudio = isAudio
         player.allowsExternalPlayback = true
         player.preventsDisplaySleepDuringVideoPlayback = true
+        if isAudio {
+            nowPlaying.configureAudioSession()
+        }
     }
 
     // MARK: - Loading
@@ -51,6 +74,7 @@ public final class PlaybackController {
     public func prepare() async {
         guard status == .idle else { return }
         status = .loading
+        configureRemoteCommandsIfNeeded()
         do {
             let session = try await client.createPlaybackSession(mediaID: mediaID, quality: quality)
             self.session = session
@@ -88,6 +112,13 @@ public final class PlaybackController {
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
         player.play()
         isPlaying = true
+        nowPlaying.activate(
+            title: title,
+            duration: duration,
+            position: seconds,
+            isPlaying: true,
+            isAudio: isAudio
+        )
         startTicker()
     }
 
@@ -99,6 +130,7 @@ public final class PlaybackController {
         }
         player.play()
         isPlaying = true
+        nowPlaying.update(position: currentTime, duration: duration, isPlaying: true)
         startTicker()
     }
 
@@ -107,6 +139,7 @@ public final class PlaybackController {
         isPlaying = false
         updateCurrentTime()
         sendHeartbeat()
+        nowPlaying.update(position: currentTime, duration: duration, isPlaying: false)
     }
 
     public func togglePlayPause() {
@@ -117,6 +150,7 @@ public final class PlaybackController {
         let upperBound = duration > 0 ? duration : seconds
         currentTime = max(0, min(seconds, upperBound))
         player.seek(to: CMTime(seconds: currentTime, preferredTimescale: 600))
+        nowPlaying.update(position: currentTime, duration: duration, isPlaying: isPlaying)
     }
 
     public func skip(by seconds: Double) {
@@ -132,6 +166,32 @@ public final class PlaybackController {
         ticker?.cancel()
         ticker = nil
         player.replaceCurrentItem(with: nil)
+        nowPlaying.deactivate()
+    }
+
+    // MARK: - Subtitles
+
+    public func selectSubtitle(_ id: String?) async {
+        subtitleError = nil
+        guard let id else {
+            selectedSubtitleID = nil
+            cues = []
+            return
+        }
+        guard let track = subtitles.first(where: { $0.id == id }) else { return }
+        selectedSubtitleID = id
+        do {
+            let loaded = try await subtitleLoader.cues(
+                for: resolvedURL(track.url),
+                token: client.configuration.token
+            )
+            guard selectedSubtitleID == id else { return }
+            cues = loaded
+        } catch {
+            guard selectedSubtitleID == id else { return }
+            cues = []
+            subtitleError = error.localizedDescription
+        }
     }
 
     // MARK: - Heartbeat
@@ -153,15 +213,24 @@ public final class PlaybackController {
         isPlaying = player.timeControlStatus == .playing
         isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
 
+        if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0 {
+            videoAspectRatio = Double(size.width / size.height)
+        }
         if duration <= 0, let itemDuration = player.currentItem?.duration.seconds,
            itemDuration.isFinite, itemDuration > 0 {
             duration = itemDuration
+        }
+
+        if isPlaying, abs(currentTime - lastNowPlayingUpdate) >= 5 {
+            lastNowPlayingUpdate = currentTime
+            nowPlaying.update(position: currentTime, duration: duration, isPlaying: true)
         }
 
         if !hasEnded, duration > 0, currentTime >= duration - 0.5, !isPlaying {
             hasEnded = true
             currentTime = duration
             sendHeartbeat()
+            nowPlaying.update(position: duration, duration: duration, isPlaying: false)
         } else if isPlaying, currentTime - lastHeartbeatPosition >= 15 {
             sendHeartbeat()
         }
@@ -183,6 +252,24 @@ public final class PlaybackController {
         Task {
             try? await api.updateHistory(mediaID: mediaID, position: position, duration: duration)
         }
+    }
+
+    // MARK: - Helpers
+
+    private func configureRemoteCommandsIfNeeded() {
+        guard !remoteConfigured else { return }
+        remoteConfigured = true
+        nowPlaying.onPlay = { [weak self] in self?.play() }
+        nowPlaying.onPause = { [weak self] in self?.pause() }
+        nowPlaying.onToggle = { [weak self] in self?.togglePlayPause() }
+        nowPlaying.onSkipForward = { [weak self] in self?.skip(by: 15) }
+        nowPlaying.onSkipBackward = { [weak self] in self?.skip(by: -15) }
+        nowPlaying.onSeek = { [weak self] position in self?.seek(to: position) }
+    }
+
+    private func resolvedURL(_ url: URL) -> URL {
+        guard url.scheme == nil else { return url }
+        return URL(string: url.relativeString, relativeTo: client.baseURL)?.absoluteURL ?? url
     }
 
     private func makeAsset(for url: URL) -> AVURLAsset {

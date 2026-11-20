@@ -1,0 +1,187 @@
+#if canImport(UIKit)
+import SwiftUI
+import OpenVideoCore
+import OpenVideoNetwork
+import OpenVideoPlayer
+
+public struct AudioPlayerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var controller: PlaybackController
+    @State private var showResumePrompt = false
+    @State private var isScrubbing = false
+    @State private var scrubPosition: Double = 0
+
+    public init(mediaID: String, title: String, client: OpenVideoAPIClient, quality: String? = nil) {
+        _controller = State(
+            initialValue: PlaybackController(
+                mediaID: mediaID,
+                title: title,
+                client: client,
+                quality: quality,
+                isAudio: true
+            )
+        )
+    }
+
+    public var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(red: 0.10, green: 0.12, blue: 0.20), Color(red: 0.03, green: 0.04, blue: 0.08)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 24) {
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.headline)
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .accessibilityLabel("Close audio player")
+
+                    Spacer()
+
+                    Text("Now Playing")
+                        .font(.caption.weight(.semibold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    Image(systemName: "music.note")
+                        .font(.headline)
+                        .padding(10)
+                        .hidden()
+                }
+
+                Spacer(minLength: 0)
+
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [.accentColor.opacity(0.85), .accentColor.opacity(0.25)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 72, weight: .light))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .frame(maxWidth: 280)
+                    .aspectRatio(1, contentMode: .fit)
+                    .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
+
+                VStack(spacing: 6) {
+                    Text(controller.title)
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                    if case let .failed(message) = controller.status {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                    } else if controller.status == .loading {
+                        ProgressView()
+                            .padding(.top, 4)
+                    }
+                }
+                .foregroundStyle(.white)
+
+                VStack(spacing: 6) {
+                    Slider(
+                        value: Binding(
+                            get: { isScrubbing ? scrubPosition : controller.currentTime },
+                            set: { scrubPosition = $0 }
+                        ),
+                        in: 0...max(controller.duration, 1),
+                        onEditingChanged: { editing in
+                            if editing {
+                                isScrubbing = true
+                                scrubPosition = controller.currentTime
+                            } else {
+                                controller.seek(to: scrubPosition)
+                                isScrubbing = false
+                            }
+                        }
+                    )
+                    .tint(.white)
+                    HStack {
+                        Text(MediaFormatting.duration(isScrubbing ? scrubPosition : controller.currentTime))
+                        Spacer()
+                        Text(MediaFormatting.duration(controller.duration))
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 44) {
+                    Button {
+                        controller.skip(by: -15)
+                    } label: {
+                        Image(systemName: "gobackward.15")
+                            .font(.title2)
+                    }
+                    .accessibilityLabel("Back 15 seconds")
+
+                    Button {
+                        controller.togglePlayPause()
+                    } label: {
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 46))
+                    }
+                    .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
+                    .disabled(controller.status != .ready)
+
+                    Button {
+                        controller.skip(by: 15)
+                    } label: {
+                        Image(systemName: "goforward.15")
+                            .font(.title2)
+                    }
+                    .accessibilityLabel("Forward 15 seconds")
+                }
+                .foregroundStyle(.white)
+
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+        }
+        .task {
+            await controller.prepare()
+            if controller.suggestedStart != nil {
+                showResumePrompt = true
+            } else if controller.status == .ready {
+                controller.start(from: 0)
+            }
+        }
+        .onDisappear {
+            controller.finish()
+        }
+        .confirmationDialog(
+            "Resume Playback?",
+            isPresented: $showResumePrompt,
+            titleVisibility: .visible
+        ) {
+            Button("Resume from \(MediaFormatting.duration(controller.suggestedStart))") {
+                controller.start(from: controller.suggestedStart ?? 0)
+            }
+            Button("Start Over") {
+                controller.start(from: 0)
+            }
+            Button("Cancel", role: .cancel) {
+                dismiss()
+            }
+        } message: {
+            Text(controller.title)
+        }
+    }
+}
+#endif

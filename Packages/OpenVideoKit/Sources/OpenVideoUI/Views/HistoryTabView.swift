@@ -56,12 +56,23 @@ public struct HistoryTabView: View {
         }
         .sheet(item: $playingEntry) { entry in
             if let client = app.client {
-                VideoPlayerView(
-                    mediaID: entry.mediaID,
-                    title: entry.name,
-                    client: client,
-                    quality: quality.serverValue
-                )
+                Group {
+                    if entry.kind == .audio {
+                        AudioPlayerView(
+                            mediaID: entry.mediaID,
+                            title: entry.name,
+                            client: client,
+                            quality: quality.serverValue
+                        )
+                    } else {
+                        VideoPlayerView(
+                            mediaID: entry.mediaID,
+                            title: entry.name,
+                            client: client,
+                            quality: quality.serverValue
+                        )
+                    }
+                }
                 .id(entry.mediaID)
             }
         }

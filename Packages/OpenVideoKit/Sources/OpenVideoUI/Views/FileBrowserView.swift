@@ -98,12 +98,23 @@ public struct FileBrowserView: View {
             }
         }
         .sheet(item: $playingItem) { item in
-            VideoPlayerView(
-                mediaID: item.id,
-                title: item.name,
-                client: client,
-                quality: quality.serverValue
-            )
+            Group {
+                if item.kind == .audio {
+                    AudioPlayerView(
+                        mediaID: item.id,
+                        title: item.name,
+                        client: client,
+                        quality: quality.serverValue
+                    )
+                } else {
+                    VideoPlayerView(
+                        mediaID: item.id,
+                        title: item.name,
+                        client: client,
+                        quality: quality.serverValue
+                    )
+                }
+            }
             .id(item.id)
         }
     }

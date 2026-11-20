@@ -38,6 +38,12 @@ public struct VideoPlayerView: View {
                     scheduleAutoHide()
                 }
 
+            SubtitleOverlayView(
+                text: controller.activeSubtitleText,
+                videoAspectRatio: controller.videoAspectRatio
+            )
+            .ignoresSafeArea()
+
             if case let .failed(message) = controller.status {
                 VStack(spacing: 12) {
                     Label("Playback Failed", systemImage: "exclamationmark.triangle.fill")
@@ -97,7 +103,7 @@ public struct VideoPlayerView: View {
 
     private var controls: some View {
         VStack {
-            HStack {
+            HStack(spacing: 12) {
                 Button {
                     dismiss()
                 } label: {
@@ -116,6 +122,8 @@ public struct VideoPlayerView: View {
                     .foregroundStyle(.white)
 
                 Spacer()
+
+                subtitleMenu
 
                 Button {
                     controller.gravity = controller.gravity == .resizeAspect ? .resizeAspectFill : .resizeAspect
@@ -201,6 +209,41 @@ public struct VideoPlayerView: View {
         }
         .padding(.top, 12)
         .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private var subtitleMenu: some View {
+        if !controller.subtitles.isEmpty {
+            Menu {
+                Button {
+                    Task { await controller.selectSubtitle(nil) }
+                } label: {
+                    if controller.selectedSubtitleID == nil {
+                        Label("Off", systemImage: "checkmark")
+                    } else {
+                        Text("Off")
+                    }
+                }
+
+                ForEach(controller.subtitles) { track in
+                    Button {
+                        Task { await controller.selectSubtitle(track.id) }
+                    } label: {
+                        if controller.selectedSubtitleID == track.id {
+                            Label(track.label, systemImage: "checkmark")
+                        } else {
+                            Text(track.label)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: controller.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
+                    .font(.headline)
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Subtitles")
+        }
     }
 
     private func scheduleAutoHide() {
