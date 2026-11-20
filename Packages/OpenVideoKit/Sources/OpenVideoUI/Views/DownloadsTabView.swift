@@ -2,6 +2,7 @@
 import SwiftUI
 import OpenVideoCore
 import OpenVideoNetwork
+import OpenVideoStorage
 
 public struct DownloadsTabView: View {
     @Environment(AppEnvironment.self) private var app
