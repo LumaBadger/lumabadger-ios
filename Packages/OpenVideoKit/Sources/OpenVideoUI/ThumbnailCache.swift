@@ -8,6 +8,7 @@ public actor ThumbnailCache {
 
     private var memory: [String: Data] = [:]
     private var inFlight: [String: Task<Data?, Never>] = [:]
+    private var generation = 0
     private let session: URLSession
     private let folder: URL?
 
@@ -43,6 +44,7 @@ public actor ThumbnailCache {
         }
 
         let session = self.session
+        let generation = self.generation
         let task = Task<Data?, Never> {
             guard let (data, response) = try? await session.data(for: request),
                   let http = response as? HTTPURLResponse,
@@ -56,14 +58,38 @@ public actor ThumbnailCache {
         let data = await task.value
         inFlight[key] = nil
 
-        if let data {
+        if let data, generation == self.generation {
             memory[key] = data
             writeToDisk(data, key: key)
         }
         return data
     }
 
+    public func totalBytes() -> Int64 {
+        guard let folder else { return 0 }
+        let keys: [URLResourceKey] = [.isRegularFileKey, .totalFileAllocatedSizeKey]
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return 0
+        }
+        return files.reduce(into: Int64(0)) { total, file in
+            guard let values = try? file.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true else {
+                return
+            }
+            total += Int64(values.totalFileAllocatedSize ?? 0)
+        }
+    }
+
     public func removeAll() {
+        generation += 1
+        for task in inFlight.values {
+            task.cancel()
+        }
+        inFlight.removeAll()
         memory.removeAll()
         if let folder {
             try? FileManager.default.removeItem(at: folder)

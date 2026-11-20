@@ -52,6 +52,7 @@ public final class AppEnvironment {
     public private(set) var downloads: DownloadManager?
     public private(set) var isDiscovering = false
     public private(set) var needsRePairing = false
+    public private(set) var historyRevision = 0
     public var banner: String?
 
     public let deviceName: String
@@ -96,6 +97,12 @@ public final class AppEnvironment {
 
     public func supports(_ capability: ServerCapability) -> Bool {
         serverInfo?.supports(capability) ?? false
+    }
+
+    /// Increments when server-side watch history changes outside the History
+    /// tab, so that tab can reload when the user returns to it.
+    public func notifyHistoryChanged() {
+        historyRevision += 1
     }
 
     public func bootstrap() async {

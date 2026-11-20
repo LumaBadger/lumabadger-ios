@@ -7,6 +7,12 @@ public struct SettingsTabView: View {
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
     @State private var showingPairing = false
     @State private var showingTips = false
+    @State private var showingClearCache = false
+    @State private var showingClearHistory = false
+    @State private var clearingHistory = false
+    @State private var historyError: String?
+    @State private var historyCleared = false
+    @State private var cache = LocalCacheViewModel()
     @State private var pairedDevices: PairedDevicesViewModel?
 
     public init() {}
@@ -110,6 +116,49 @@ public struct SettingsTabView: View {
                     }
                 }
 
+                Section {
+                    LabeledContent("Cached Thumbnails", value: MediaFormatting.bytes(cache.thumbnailBytes))
+                    LabeledContent("Network Cache", value: MediaFormatting.bytes(cache.networkBytes))
+                    Button("Clear Cache", role: .destructive) {
+                        showingClearCache = true
+                    }
+                    .disabled(cache.totalBytes == 0 || cache.isClearing)
+                    if cache.isClearing {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Clearing cache…")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("Storage & Cache")
+                } footer: {
+                    Text("Removes cached thumbnails and network responses from this device. Downloads, saved servers, and watch history are not removed.")
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        showingClearHistory = true
+                    } label: {
+                        HStack {
+                            Label("Clear Watch History", systemImage: "clock.arrow.circlepath")
+                            Spacer()
+                            if clearingHistory {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(app.client == nil || clearingHistory)
+                } header: {
+                    Text("Watch History")
+                } footer: {
+                    if historyCleared {
+                        Text("Watch history cleared.")
+                    } else {
+                        Text("Removes watch progress from the server for this and all paired devices. Individual items can be removed from the History tab.")
+                    }
+                }
+
                 Section("Saved Servers") {
                     if app.savedBookmarks.isEmpty {
                         Text("No saved servers.")
@@ -143,6 +192,9 @@ public struct SettingsTabView: View {
                 }
             }
             .navigationTitle("Settings")
+            .task {
+                await cache.refresh()
+            }
             .task(id: app.activeServer?.id) {
                 guard let client = app.client else {
                     pairedDevices = nil
@@ -166,7 +218,57 @@ public struct SettingsTabView: View {
             .sheet(isPresented: $showingTips) {
                 TipJarView()
             }
+            .confirmationDialog(
+                "Clear Cached Data?",
+                isPresented: $showingClearCache,
+                titleVisibility: .visible
+            ) {
+                Button("Clear Cache", role: .destructive) {
+                    Task { await cache.clear() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Cached thumbnails and network responses will be removed. Downloads, saved servers, and watch history are kept.")
+            }
+            .confirmationDialog(
+                "Clear Watch History?",
+                isPresented: $showingClearHistory,
+                titleVisibility: .visible
+            ) {
+                Button("Clear Watch History", role: .destructive) {
+                    Task { await clearWatchHistory() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Watch progress for every item will be removed from the server, including across your other paired devices.")
+            }
+            .alert(
+                "Could Not Clear History",
+                isPresented: Binding(
+                    get: { historyError != nil },
+                    set: { if !$0 { historyError = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(historyError ?? "")
+            }
         }
+    }
+
+    private func clearWatchHistory() async {
+        guard let client = app.client else { return }
+        clearingHistory = true
+        historyError = nil
+        historyCleared = false
+        do {
+            try await client.clearHistory()
+            app.notifyHistoryChanged()
+            historyCleared = true
+        } catch {
+            historyError = "Could not clear history. \(error.localizedDescription)"
+        }
+        clearingHistory = false
     }
 }
 #endif
