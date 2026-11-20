@@ -195,6 +195,13 @@ public final class PlaybackController {
         ticker = nil
         player.replaceCurrentItem(with: nil)
         nowPlaying.deactivate()
+
+        if let sessionID = session?.sessionID, let api = client {
+            Task {
+                try? await api.endPlaybackSession(sessionID: sessionID)
+            }
+        }
+        session = nil
     }
 
     // MARK: - Subtitles

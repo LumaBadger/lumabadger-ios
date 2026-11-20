@@ -8,9 +8,28 @@ private struct PlaybackSessionResponse: Decodable {
     var url: URL?
     var streamUrl: URL?
     var playlistUrl: URL?
+    var sessionId: String?
+    var videoEncoder: String?
     var subtitles: [SubtitleTrack]?
     var resumePositionSeconds: Double?
     var durationSeconds: Double?
+}
+
+private struct PlaybackSessionRequest: Encodable {
+    var mediaId: String
+    var clientCapabilities: ClientPlaybackCapabilities
+}
+
+private struct ClientPlaybackCapabilities: Encodable {
+    var videoCodecs: [String]
+    var audioCodecs: [String]
+    var containers: [String]
+
+    static let appleNative = ClientPlaybackCapabilities(
+        videoCodecs: ["h264", "hevc"],
+        audioCodecs: ["aac", "mp3", "alac", "pcm_s16le", "pcm_s24le"],
+        containers: ["mp4", "m4v", "mov", "m4a", "mp3", "wav", "aiff"]
+    )
 }
 
 /// REST client for the OpenVideo server. Supports both LAN (HTTP) and remote
@@ -53,7 +72,12 @@ public struct OpenVideoAPIClient: Sendable {
         if let quality {
             query.append(URLQueryItem(name: "quality", value: quality))
         }
-        let body = try makeEncoder().encode(["media_id": mediaID])
+        let body = try makeEncoder().encode(
+            PlaybackSessionRequest(
+                mediaId: mediaID,
+                clientCapabilities: .appleNative
+            )
+        )
         var request = try request("POST", path: "api/v1/playback/session", query: query, body: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let response = try await send(request, as: PlaybackSessionResponse.self)
@@ -64,10 +88,20 @@ public struct OpenVideoAPIClient: Sendable {
             mediaID: mediaID,
             mode: response.mode,
             url: absoluteURL(from: url),
+            sessionID: response.sessionId,
+            videoEncoder: response.videoEncoder,
             subtitles: response.subtitles ?? [],
             resumePositionSeconds: response.resumePositionSeconds,
             durationSeconds: response.durationSeconds
         )
+    }
+
+    public func endPlaybackSession(sessionID: String) async throws {
+        let request = try request(
+            "DELETE",
+            path: "api/v1/playback/\(pathEscape(sessionID))"
+        )
+        _ = try await sendWithoutContent(request)
     }
 
     public func updateHistory(mediaID: String, position: Double, duration: Double) async throws {

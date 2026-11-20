@@ -24,6 +24,8 @@ public struct PlaybackSession: Codable, Hashable, Sendable {
     public var mediaID: String
     public var mode: PlaybackMode
     public var url: URL
+    public var sessionID: String?
+    public var videoEncoder: String?
     public var subtitles: [SubtitleTrack]
     public var resumePositionSeconds: Double?
     public var durationSeconds: Double?
@@ -32,6 +34,8 @@ public struct PlaybackSession: Codable, Hashable, Sendable {
         mediaID: String,
         mode: PlaybackMode,
         url: URL,
+        sessionID: String? = nil,
+        videoEncoder: String? = nil,
         subtitles: [SubtitleTrack] = [],
         resumePositionSeconds: Double? = nil,
         durationSeconds: Double? = nil
@@ -39,6 +43,8 @@ public struct PlaybackSession: Codable, Hashable, Sendable {
         self.mediaID = mediaID
         self.mode = mode
         self.url = url
+        self.sessionID = sessionID
+        self.videoEncoder = videoEncoder
         self.subtitles = subtitles
         self.resumePositionSeconds = resumePositionSeconds
         self.durationSeconds = durationSeconds

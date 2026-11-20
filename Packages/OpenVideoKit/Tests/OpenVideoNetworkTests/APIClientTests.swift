@@ -150,8 +150,12 @@ final class APIClientTests: XCTestCase {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
             let body = try XCTUnwrap(self.bodyData(from: request))
-            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
-            XCTAssertEqual(object["media_id"], "v1")
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(object["media_id"] as? String, "v1")
+            let capabilities = try XCTUnwrap(object["client_capabilities"] as? [String: [String]])
+            XCTAssertTrue(capabilities["video_codecs"]?.contains("h264") == true)
+            XCTAssertTrue(capabilities["audio_codecs"]?.contains("aac") == true)
+            XCTAssertTrue(capabilities["containers"]?.contains("mp4") == true)
             return self.response(for: request, json: """
             {
               "media_id": "v1",
@@ -201,7 +205,26 @@ final class APIClientTests: XCTestCase {
 
         let session = try await makeClient().createPlaybackSession(mediaID: "v1")
         XCTAssertEqual(session.mode, .hls)
+        XCTAssertEqual(session.sessionID, "s1")
+        XCTAssertEqual(session.videoEncoder, "libx264")
         XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/playback/s1/master.m3u8")
+    }
+
+    func testEndPlaybackSessionDeletesSession() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/s1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 204,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return (response, Data())
+        }
+
+        try await makeClient().endPlaybackSession(sessionID: "s1")
     }
 
     func testHistoryListingDecodesLiveResponseShape() async throws {
