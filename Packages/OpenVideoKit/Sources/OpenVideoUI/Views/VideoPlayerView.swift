@@ -20,7 +20,8 @@ public struct VideoPlayerView: View {
         title: String,
         client: OpenVideoAPIClient? = nil,
         quality: String? = nil,
-        localURL: URL? = nil
+        localURL: URL? = nil,
+        staleMediaResolver: (@MainActor () async -> String?)? = nil
     ) {
         _controller = State(
             initialValue: PlaybackController(
@@ -28,7 +29,8 @@ public struct VideoPlayerView: View {
                 title: title,
                 client: client,
                 quality: quality,
-                localURL: localURL
+                localURL: localURL,
+                staleMediaResolver: staleMediaResolver
             )
         )
     }

@@ -12,6 +12,23 @@ public struct ServerDiscoveryView: View {
 
     public var body: some View {
         List {
+            if app.needsRePairing, let server = app.activeServer {
+                Section {
+                    Label(
+                        "This server no longer accepts the saved pairing.",
+                        systemImage: "key.slash"
+                    )
+                    .foregroundStyle(.orange)
+                    Button("Re-pair \(server.name)…") {
+                        pairingTarget = PairingTarget(
+                            name: server.name,
+                            baseURL: server.baseURL,
+                            existingBookmark: server
+                        )
+                    }
+                }
+            }
+
             if case let .failed(message) = app.connectionState {
                 Section {
                     Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -110,13 +127,19 @@ public struct ServerDiscoveryView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(server.displayName)
                     .font(.headline)
-                Text("Bonjour \(server.domain)")
+                Text(discoveryDetail(server))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             if resolvingServerID == server.id {
                 ProgressView()
+            } else if let bookmark = savedBookmark(for: server) {
+                Button("Open") {
+                    Task { await app.connect(to: bookmark) }
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Open \(server.displayName)")
             } else {
                 Button("Pair") {
                     resolveAndPair(server)
@@ -165,6 +188,23 @@ public struct ServerDiscoveryView: View {
                 app.forget(bookmark)
             }
         }
+    }
+
+    private func discoveryDetail(_ server: DiscoveredServer) -> String {
+        var parts: [String] = []
+        if let version = server.version {
+            parts.append("OpenVideo \(version)")
+        }
+        parts.append("Bonjour \(server.domain)")
+        if server.requiresPairing == true {
+            parts.append("Pairing required")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func savedBookmark(for server: DiscoveredServer) -> ServerBookmark? {
+        guard let serverID = server.serverID else { return nil }
+        return app.savedBookmarks.first { $0.serverID == serverID }
     }
 
     private func connectionSymbol(for bookmark: ServerBookmark) -> String {

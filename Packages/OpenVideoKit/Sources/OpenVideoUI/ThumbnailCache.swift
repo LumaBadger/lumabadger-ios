@@ -25,9 +25,13 @@ public actor ThumbnailCache {
         }
     }
 
-    public func imageData(for request: URLRequest, maxDimension: Int = 480) async -> Data? {
+    public func imageData(
+        for request: URLRequest,
+        maxDimension: Int = 480,
+        version: String? = nil
+    ) async -> Data? {
         guard let url = request.url else { return nil }
-        let key = Self.key(for: url, maxDimension: maxDimension)
+        let key = Self.key(for: url, maxDimension: maxDimension, version: version)
 
         if let cached = memory[key] { return cached }
         if let disk = readFromDisk(key: key) {
@@ -67,8 +71,9 @@ public actor ThumbnailCache {
         }
     }
 
-    private static func key(for url: URL, maxDimension: Int) -> String {
-        let digest = SHA256.hash(data: Data("\(url.absoluteString)#\(maxDimension)".utf8))
+    private static func key(for url: URL, maxDimension: Int, version: String?) -> String {
+        let value = "\(url.absoluteString)#\(maxDimension)#\(version ?? "")"
+        let digest = SHA256.hash(data: Data(value.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 

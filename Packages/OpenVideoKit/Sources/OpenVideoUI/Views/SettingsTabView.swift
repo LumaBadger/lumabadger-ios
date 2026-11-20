@@ -26,6 +26,17 @@ public struct SettingsTabView: View {
                     }
                 }
 
+                if app.needsRePairing, let server = app.activeServer {
+                    Section {
+                        Label(
+                            "This server no longer accepts the saved pairing. Re-pair to continue.",
+                            systemImage: "key.slash"
+                        )
+                        .foregroundStyle(.orange)
+                        Button("Re-pair \(server.name)…") { showingPairing = true }
+                    }
+                }
+
                 if app.client != nil {
                     Section("Paired Devices") {
                         if let pairedDevices {
@@ -85,10 +96,17 @@ public struct SettingsTabView: View {
                 }
 
                 Section("Playback") {
-                    Picker("Streaming Quality", selection: $qualityRawValue) {
-                        ForEach(StreamingQuality.allCases) { quality in
-                            Text(quality.title).tag(quality.rawValue)
+                    if app.supports(.qualitySelection) {
+                        Picker("Streaming Quality", selection: $qualityRawValue) {
+                            ForEach(StreamingQuality.allCases) { quality in
+                                Text(quality.title).tag(quality.rawValue)
+                            }
                         }
+                    } else {
+                        LabeledContent("Streaming Quality", value: "Original")
+                        Text("This server does not advertise quality selection, so it streams the original file.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
 

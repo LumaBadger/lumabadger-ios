@@ -5,8 +5,10 @@ import OpenVideoNetwork
 
 public struct FileBrowserView: View {
     @Environment(AppEnvironment.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model: BrowseViewModel
     @State private var playingItem: MediaItem?
+    @State private var viewingImage: MediaItem?
     @State private var downloadError: String?
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
 
@@ -24,6 +26,10 @@ public struct FileBrowserView: View {
 
     private var quality: StreamingQuality {
         StreamingQuality(rawValue: qualityRawValue) ?? .original
+    }
+
+    private var requestedQuality: String? {
+        app.supports(.qualitySelection) ? quality.serverValue : nil
     }
 
     public var body: some View {
@@ -93,6 +99,27 @@ public struct FileBrowserView: View {
                 }
             }
 
+            if !model.images.isEmpty {
+                Section("Images") {
+                    ForEach(model.images) { item in
+                        Button {
+                            viewingImage = item
+                        } label: {
+                            HStack(spacing: 12) {
+                                MediaThumbnailView(item: item, client: client)
+                                Text(item.name)
+                                    .lineLimit(2)
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 0)
+                                Image(systemName: "photo")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
             if model.nextCursor != nil {
                 Section {
                     Button {
@@ -111,6 +138,22 @@ public struct FileBrowserView: View {
                     .disabled(model.isLoading)
                 }
             }
+
+            if let errorMessage = model.errorMessage, model.listing != nil {
+                Section {
+                    Label("Could not refresh: \(errorMessage)", systemImage: "wifi.exclamationmark")
+                        .foregroundStyle(.orange)
+                }
+            }
+
+            Section {
+            } footer: {
+                Text(
+                    model.isLoading && model.listing != nil
+                        ? "Showing the cached listing while the server refreshes…"
+                        : "Listings are cached on this device and refresh when you return. Pull to refresh for new files."
+                )
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(model.title)
@@ -119,6 +162,14 @@ public struct FileBrowserView: View {
         }
         .task {
             await model.load()
+        }
+        .onAppear {
+            guard model.hasLoaded else { return }
+            Task { await model.refresh() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, model.hasLoaded else { return }
+            Task { await model.refresh() }
         }
         .overlay(alignment: .bottom) {
             if model.isLoading && model.listing != nil {
@@ -136,23 +187,29 @@ public struct FileBrowserView: View {
                         mediaID: item.id,
                         title: item.name,
                         client: client,
-                        quality: quality.serverValue,
-                        localURL: localURL
+                        quality: requestedQuality,
+                        localURL: localURL,
+                        staleMediaResolver: { await model.resolveFreshID(for: item) }
                     )
                 } else {
                     VideoPlayerView(
                         mediaID: item.id,
                         title: item.name,
                         client: client,
-                        quality: quality.serverValue,
-                        localURL: localURL
+                        quality: requestedQuality,
+                        localURL: localURL,
+                        staleMediaResolver: { await model.resolveFreshID(for: item) }
                     )
                 }
             }
             .id(item.id)
         }
+        .sheet(item: $viewingImage) { item in
+            ImageViewerView(item: item, client: client)
+                .id(item.id)
+        }
         .alert(
-            "Download Failed",
+            "Download Unavailable",
             isPresented: Binding(
                 get: { downloadError != nil },
                 set: { if !$0 { downloadError = nil } }
@@ -167,16 +224,22 @@ public struct FileBrowserView: View {
     @ViewBuilder
     private func downloadAction(for item: MediaItem) -> some View {
         let downloaded = app.downloads?.record(for: item.id)?.state == .completed
+        let supported = item.supportsOfflinePlayback
         Button {
-            startDownload(item)
+            if supported {
+                startDownload(item)
+            } else {
+                downloadError = "This server downloads the original file. "
+                    + "\(item.name) is not in an AVFoundation-compatible container, so it cannot be played offline without server transcoding."
+            }
         } label: {
             Label(
-                downloaded ? "Downloaded" : "Download",
-                systemImage: downloaded ? "checkmark.circle" : "arrow.down.circle"
+                downloaded ? "Downloaded" : (supported ? "Download" : "Not Available Offline"),
+                systemImage: downloaded ? "checkmark.circle" : (supported ? "arrow.down.circle" : "xmark.circle")
             )
         }
-        .tint(.blue)
-        .disabled(downloaded || !item.isPlayable)
+        .tint(supported ? .blue : .orange)
+        .disabled(downloaded)
     }
 
     private func startDownload(_ item: MediaItem) {

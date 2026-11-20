@@ -51,6 +51,7 @@ public final class AppEnvironment {
     public private(set) var client: OpenVideoAPIClient?
     public private(set) var downloads: DownloadManager?
     public private(set) var isDiscovering = false
+    public private(set) var needsRePairing = false
     public var banner: String?
 
     public let deviceName: String
@@ -93,6 +94,10 @@ public final class AppEnvironment {
 
     public var savedBookmarks: [ServerBookmark] { bookmarks }
 
+    public func supports(_ capability: ServerCapability) -> Bool {
+        serverInfo?.supports(capability) ?? false
+    }
+
     public func bootstrap() async {
         reloadBookmarks()
         startDiscovery()
@@ -109,7 +114,28 @@ public final class AppEnvironment {
     public func reloadBookmarks() {
         guard let repository else { return }
         do {
-            bookmarks = try repository.all()
+            let all = try repository.all().sorted {
+                ($0.lastUsedAt ?? .distantPast) > ($1.lastUsedAt ?? .distantPast)
+            }
+            var seenServerIDs = Set<String>()
+            var kept: [ServerBookmark] = []
+            var duplicateIDs: [UUID] = []
+            for bookmark in all {
+                if let serverID = bookmark.serverID {
+                    guard seenServerIDs.insert(serverID).inserted else {
+                        duplicateIDs.append(bookmark.id)
+                        continue
+                    }
+                }
+                kept.append(bookmark)
+            }
+            for id in duplicateIDs {
+                try? repository.delete(id: id)
+                try? tokenStore.removeToken(for: id)
+            }
+            bookmarks = kept.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
         } catch {
             banner = "Could not load saved servers: \(error.localizedDescription)"
         }
@@ -157,26 +183,52 @@ public final class AppEnvironment {
     // MARK: - Connection
 
     public func connect(to bookmark: ServerBookmark, silently: Bool = false) async {
+        var bookmark = bookmark
         connectionState = .connecting(bookmark.baseURL)
         do {
             let token = try tokenStore.token(for: bookmark.id)
-            let client = OpenVideoAPIClient(
+            let client = makeClient(
                 configuration: APIConfiguration(baseURL: bookmark.baseURL, token: token)
             )
             let info = try await client.serverInfo()
+            if token != nil {
+                do {
+                    _ = try await client.sources()
+                } catch let error as APIError where error.isUnauthorized {
+                    throw error
+                } catch {
+                    // Some servers expose playback without source browsing.
+                }
+            }
+            if bookmark.serverID == nil, let serverID = info.id {
+                bookmark.serverID = serverID
+                try? repository?.save(bookmark)
+            }
             self.client = client
             self.serverInfo = info
             self.activeServer = bookmark
+            self.needsRePairing = false
             connectionState = .connected(bookmark)
             try? repository?.markUsed(id: bookmark.id)
             reloadBookmarks()
         } catch {
             client = nil
             serverInfo = nil
-            activeServer = nil
-            connectionState = .failed(error.localizedDescription)
-            if !silently {
-                banner = error.localizedDescription
+            if let apiError = error as? APIError, apiError.isUnauthorized {
+                activeServer = bookmark
+                needsRePairing = true
+                let message = "This server no longer accepts the saved pairing. Re-pair to continue."
+                connectionState = .failed(message)
+                if !silently {
+                    banner = message
+                }
+            } else {
+                activeServer = nil
+                needsRePairing = false
+                connectionState = .failed(error.localizedDescription)
+                if !silently {
+                    banner = error.localizedDescription
+                }
             }
         }
     }
@@ -190,7 +242,29 @@ public final class AppEnvironment {
         client = nil
         serverInfo = nil
         activeServer = nil
+        needsRePairing = false
         connectionState = .disconnected
+    }
+
+    private func makeClient(configuration: APIConfiguration) -> OpenVideoAPIClient {
+        OpenVideoAPIClient(
+            configuration: configuration,
+            onUnauthorized: { [weak self] in
+                Task { @MainActor in
+                    self?.handleUnauthorized()
+                }
+            }
+        )
+    }
+
+    private func handleUnauthorized() {
+        guard isConnected else { return }
+        client = nil
+        serverInfo = nil
+        needsRePairing = true
+        let message = "This server no longer accepts the saved pairing. Re-pair to continue."
+        connectionState = .failed(message)
+        banner = message
     }
 
     // MARK: - Pairing
@@ -204,21 +278,28 @@ public final class AppEnvironment {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedName = trimmedName.isEmpty ? (response.serverName ?? baseURL.host ?? "OpenVideo") : trimmedName
 
-        var bookmark = bookmarks.first { $0.baseURL == baseURL }
+        let identityMatch = response.serverID.flatMap { serverID in
+            bookmarks.first { $0.serverID == serverID }
+        }
+        var bookmark = identityMatch
+            ?? bookmarks.first { $0.baseURL == baseURL }
             ?? ServerBookmark(name: resolvedName, baseURL: baseURL)
         bookmark.name = resolvedName
+        bookmark.baseURL = baseURL
+        bookmark.serverID = response.serverID ?? bookmark.serverID
         bookmark.lastUsedAt = Date()
 
         try tokenStore.saveToken(response.clientToken, for: bookmark.id)
         try repository?.save(bookmark)
         reloadBookmarks()
 
-        let client = OpenVideoAPIClient(
+        let client = makeClient(
             configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
         )
         self.client = client
         serverInfo = try? await client.serverInfo()
         activeServer = bookmark
+        needsRePairing = false
         connectionState = .connected(bookmark)
         banner = nil
     }
@@ -228,17 +309,21 @@ public final class AppEnvironment {
     public func pairExisting(_ bookmark: ServerBookmark, pin: String) async throws {
         let pairingClient = OpenVideoAPIClient(configuration: APIConfiguration(baseURL: bookmark.baseURL))
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
-        try tokenStore.saveToken(response.clientToken, for: bookmark.id)
-        try repository?.save(bookmark)
+        var updated = bookmark
+        updated.serverID = response.serverID ?? bookmark.serverID
+        updated.lastUsedAt = Date()
+        try tokenStore.saveToken(response.clientToken, for: updated.id)
+        try repository?.save(updated)
         reloadBookmarks()
 
-        let client = OpenVideoAPIClient(
-            configuration: APIConfiguration(baseURL: bookmark.baseURL, token: response.clientToken)
+        let client = makeClient(
+            configuration: APIConfiguration(baseURL: updated.baseURL, token: response.clientToken)
         )
         self.client = client
         serverInfo = try? await client.serverInfo()
-        activeServer = bookmark
-        connectionState = .connected(bookmark)
+        activeServer = updated
+        needsRePairing = false
+        connectionState = .connected(updated)
         banner = nil
     }
 }

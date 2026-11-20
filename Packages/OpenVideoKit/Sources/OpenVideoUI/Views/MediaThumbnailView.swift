@@ -32,9 +32,13 @@ public struct MediaThumbnailView: View {
         .frame(width: 96, height: 56)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: item.id) {
+        .task(id: "\(item.id)-\(cacheVersion)") {
             await load()
         }
+    }
+
+    private var cacheVersion: String {
+        item.modifiedAt.map { String($0.timeIntervalSince1970) } ?? ""
     }
 
     private var iconName: String {
@@ -42,14 +46,30 @@ public struct MediaThumbnailView: View {
         case .audio: return "waveform"
         case .folder: return "folder"
         case .video: return "film"
+        case .image: return "photo"
         case .other: return "doc"
         }
     }
 
     private func load() async {
-        guard item.kind == .video || item.kind == .audio else { return }
-        guard let request = try? client.thumbnailRequest(mediaID: item.id) else { return }
-        guard let data = await ThumbnailCache.shared.imageData(for: request) else { return }
+        guard item.kind == .video || item.kind == .audio || item.isImage else { return }
+
+        if item.kind == .video || item.kind == .audio,
+           let request = try? client.thumbnailRequest(mediaID: item.id),
+           let data = await ThumbnailCache.shared.imageData(for: request, version: cacheVersion) {
+            image = UIImage(data: data)
+            return
+        }
+
+        guard item.isImage,
+              let request = try? client.downloadRequest(mediaID: item.id),
+              let data = await ThumbnailCache.shared.imageData(
+                  for: request,
+                  maxDimension: 2048,
+                  version: cacheVersion
+              ) else {
+            return
+        }
         image = UIImage(data: data)
     }
 }

@@ -68,8 +68,17 @@ public final class BrowseViewModel {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    public var images: [MediaItem] {
+        (listing?.imageItems ?? [])
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     public var isEmpty: Bool {
-        !isLoading && folders.isEmpty && videos.isEmpty && audio.isEmpty
+        !isLoading && folders.isEmpty && videos.isEmpty && audio.isEmpty && images.isEmpty
+    }
+
+    public var hasLoaded: Bool {
+        listing != nil
     }
 
     public func load(force: Bool = false) async {
@@ -84,6 +93,21 @@ public final class BrowseViewModel {
     public func loadMore() async {
         guard let cursor = nextCursor, !isLoading else { return }
         await fetch(cursor: cursor)
+    }
+
+    /// Re-browses this folder after a 404 from a stale opaque media ID and
+    /// returns the current ID for the same name and kind.
+    public func resolveFreshID(for item: MediaItem) async -> String? {
+        await refresh()
+        while true {
+            if let match = listing?.items.first(where: {
+                $0.name == item.name && $0.kind == item.kind
+            }) {
+                return match.id
+            }
+            guard nextCursor != nil else { return nil }
+            await loadMore()
+        }
     }
 
     func childLocation(for item: MediaItem) -> BrowseLocation {

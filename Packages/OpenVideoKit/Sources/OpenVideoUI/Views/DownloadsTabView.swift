@@ -4,6 +4,7 @@ import OpenVideoCore
 import OpenVideoNetwork
 import OpenVideoStorage
 
+@MainActor
 public struct DownloadsTabView: View {
     @Environment(AppEnvironment.self) private var app
     @State private var playingItem: OfflineMedia?
@@ -27,13 +28,15 @@ public struct DownloadsTabView: View {
                 } else if items.isEmpty {
                     EmptyStateView(
                         title: "No Downloads",
-                        message: "Use the download button on a media item to save it for offline playback.",
+                        message: "Use the download button on a media item to save it for offline playback. Downloads keep the server's original file, so formats AVFoundation cannot open are not available offline.",
                         systemImage: "arrow.down.circle"
                     )
                 } else {
                     List {
                         Section {
                             storageSummary
+                        } footer: {
+                            Text("Downloads keep the server's original file. Formats AVFoundation cannot open require server transcoding and are not available offline.")
                         }
 
                         Section("Offline Media") {
@@ -190,7 +193,7 @@ public struct DownloadsTabView: View {
         case .paused:
             return "Paused"
         case .completed:
-            return "Downloaded"
+            return item.supportsOfflinePlayback ? "Downloaded" : "Downloaded · unsupported format"
         case .failed:
             return "Failed"
         }
@@ -225,8 +228,8 @@ public struct DownloadsTabView: View {
                     .font(.title2)
             }
             .buttonStyle(.borderless)
-            .disabled(app.client == nil)
-            .accessibilityLabel("Resume download")
+            .disabled(app.client == nil || !item.supportsOfflinePlayback)
+            .accessibilityLabel(item.supportsOfflinePlayback ? "Resume download" : "Format not supported offline")
         }
     }
 
