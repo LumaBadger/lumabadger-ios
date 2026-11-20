@@ -166,3 +166,23 @@ TabView
   - Voluntary tip jar sheet using StoreKit 2 (`openvideo.tip.coffee` and `openvideo.tip.annual`).
   - End-to-end verification over both local Bonjour and remote Tailscale/HTTPS connections.
   - App Store readiness, app icons, and accessibility labels.
+
+- [ ] **Milestone 7: Remaining Client Gaps & Hardening**
+  - **P1 — User-visible**
+    - Use `GET /api/v1/history` as a resume fallback when a playback response omits `resume_position_seconds`.
+    - Build subtitle tracks from `MediaDetails.subtitleStreams` and `/api/v1/subtitles/{media_id}/{track_id}.vtt` when playback responses do not include them.
+    - Refresh directory listings when returning to a folder or tab, and indicate that listings are cached client-side while the server scans live.
+    - Show a clear unsupported-format message when playback returns 415 or audio cannot direct-play.
+    - Invalidate cached thumbnails when a media item's `modified_at` changes.
+    - Use `/api/v1/server/info` capabilities to hide or disable unsupported features.
+    - Decode FastAPI `{"detail": "..."}` error responses so server messages reach the user instead of generic HTTP status errors.
+    - Add image browsing UI (section/grid plus viewer) once the server exposes image entries.
+  - **P2 — Resilience and polish**
+    - Hide the quality picker or label it "Original" until server-side quality selection works.
+    - Recover from stale media IDs after a server restart by re-browsing the containing directory and retrying once.
+    - Restrict downloads to AVFoundation-playable media, or request a server-side compatible download, so completed offline files always open.
+    - Explain in the Downloads UI that downloads are original files and offline playback depends on AVPlayer supporting the source container and codecs.
+    - Persist `resumeData` for paused downloads and reconcile lingering `.downloading` records against active background tasks on launch.
+    - Validate the saved token during connect and present a re-pair flow when an authenticated request returns 401.
+    - Always end prepared playback sessions on view teardown, even when playback never started, to avoid orphaned HLS transcodes.
+    - Parse Bonjour TXT records (`server_id`, `version`, `requires_auth`) and deduplicate saved bookmarks by server identity.
