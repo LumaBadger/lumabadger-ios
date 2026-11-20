@@ -145,6 +145,12 @@ public struct VideoPlayerView: View {
 
                 subtitleMenu
 
+                AirPlayRoutePickerView()
+                    .frame(width: 26, height: 26)
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .accessibilityLabel("AirPlay")
+
                 if pictureInPicture.isSupported {
                     Button {
                         if !pictureInPicture.isActive {
