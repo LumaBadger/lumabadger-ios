@@ -28,6 +28,15 @@ public struct PlaybackSession: Codable, Hashable, Sendable {
     public var resumePositionSeconds: Double?
     public var durationSeconds: Double?
 
+    private enum CodingKeys: String, CodingKey {
+        case mediaID = "mediaId"
+        case mode
+        case url
+        case subtitles
+        case resumePositionSeconds
+        case durationSeconds
+    }
+
     public init(
         mediaID: String,
         mode: PlaybackMode,

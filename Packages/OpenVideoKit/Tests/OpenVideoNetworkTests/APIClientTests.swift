@@ -51,6 +51,23 @@ final class APIClientTests: XCTestCase {
         return (response, Data(json.utf8))
     }
 
+    private func bodyData(from request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+
+        stream.open()
+        defer { stream.close() }
+
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
     func testBrowseBuildsPathAndDecodesListing() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/browse")
@@ -101,7 +118,7 @@ final class APIClientTests: XCTestCase {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/api/v1/auth/pair")
-            let body = try XCTUnwrap(request.httpBody)
+            let body = try XCTUnwrap(self.bodyData(from: request))
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
             XCTAssertEqual(object["pin"], "482913")
             XCTAssertEqual(object["device_name"], "Test iPhone")
@@ -132,7 +149,7 @@ final class APIClientTests: XCTestCase {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
-            let body = try XCTUnwrap(request.httpBody)
+            let body = try XCTUnwrap(self.bodyData(from: request))
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
             XCTAssertEqual(object["media_id"], "v1")
             return self.response(for: request, json: """
@@ -169,7 +186,7 @@ final class APIClientTests: XCTestCase {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "PUT")
             XCTAssertEqual(request.url?.path, "/api/v1/history/v1")
-            let body = try XCTUnwrap(request.httpBody)
+            let body = try XCTUnwrap(self.bodyData(from: request))
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Double])
             XCTAssertEqual(object["position_seconds"], 45)
             XCTAssertEqual(object["duration_seconds"], 600)

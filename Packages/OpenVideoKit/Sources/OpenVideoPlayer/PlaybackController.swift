@@ -174,6 +174,7 @@ public final class PlaybackController {
     }
 
     public func seek(to seconds: Double) {
+        guard status == .ready else { return }
         let upperBound = duration > 0 ? duration : seconds
         currentTime = max(0, min(seconds, upperBound))
         player.seek(to: CMTime(seconds: currentTime, preferredTimescale: 600))
