@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import OpenVideoCore
 
@@ -61,6 +62,41 @@ final class MediaGeometryTests: XCTestCase {
 
         let rect = AspectRatioLayout.videoRect(aspectRatio: 16.0 / 9.0, in: bounds)
         XCTAssertEqual(rect.origin.y, 287.5, accuracy: 0.001)
+    }
+}
+
+final class OfflineMediaTests: XCTestCase {
+    func testPlayableLocalURLRequiresCompletedStateAndExistingFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("media".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let completed = OfflineMedia(
+            id: "completed",
+            name: "Movie.mp4",
+            kind: .video,
+            state: .completed,
+            localPath: url.path
+        )
+        XCTAssertEqual(completed.playableLocalURL, url)
+
+        let downloading = OfflineMedia(
+            id: "downloading",
+            name: "Movie.mp4",
+            kind: .video,
+            state: .downloading,
+            localPath: url.path
+        )
+        XCTAssertNil(downloading.playableLocalURL)
+
+        let missing = OfflineMedia(
+            id: "missing",
+            name: "Movie.mp4",
+            kind: .video,
+            state: .completed,
+            localPath: url.appendingPathExtension("missing").path
+        )
+        XCTAssertNil(missing.playableLocalURL)
     }
 }
 

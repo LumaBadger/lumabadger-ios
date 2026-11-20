@@ -106,20 +106,23 @@ public struct FileBrowserView: View {
             }
         }
         .sheet(item: $playingItem) { item in
+            let localURL = app.downloads?.record(for: item.id)?.playableLocalURL
             Group {
                 if item.kind == .audio {
                     AudioPlayerView(
                         mediaID: item.id,
                         title: item.name,
                         client: client,
-                        quality: quality.serverValue
+                        quality: quality.serverValue,
+                        localURL: localURL
                     )
                 } else {
                     VideoPlayerView(
                         mediaID: item.id,
                         title: item.name,
                         client: client,
-                        quality: quality.serverValue
+                        quality: quality.serverValue,
+                        localURL: localURL
                     )
                 }
             }

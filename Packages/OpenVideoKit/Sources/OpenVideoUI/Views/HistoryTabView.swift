@@ -55,26 +55,27 @@ public struct HistoryTabView: View {
             await model.reload(client: client)
         }
         .sheet(item: $playingEntry) { entry in
-            if let client = app.client {
-                Group {
-                    if entry.kind == .audio {
-                        AudioPlayerView(
-                            mediaID: entry.mediaID,
-                            title: entry.name,
-                            client: client,
-                            quality: quality.serverValue
-                        )
-                    } else {
-                        VideoPlayerView(
-                            mediaID: entry.mediaID,
-                            title: entry.name,
-                            client: client,
-                            quality: quality.serverValue
-                        )
-                    }
+            let localURL = app.downloads?.record(for: entry.mediaID)?.playableLocalURL
+            Group {
+                if entry.kind == .audio {
+                    AudioPlayerView(
+                        mediaID: entry.mediaID,
+                        title: entry.name,
+                        client: app.client,
+                        quality: quality.serverValue,
+                        localURL: localURL
+                    )
+                } else {
+                    VideoPlayerView(
+                        mediaID: entry.mediaID,
+                        title: entry.name,
+                        client: app.client,
+                        quality: quality.serverValue,
+                        localURL: localURL
+                    )
                 }
-                .id(entry.mediaID)
             }
+            .id(entry.mediaID)
         }
     }
 
@@ -118,6 +119,10 @@ public struct HistoryTabView: View {
 private struct HistoryRow: View {
     let entry: HistoryEntry
 
+    private var lastPlayedText: String {
+        "Last played \(entry.updatedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()))"
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: entry.kind == .audio ? "waveform.circle.fill" : "play.circle.fill")
@@ -135,14 +140,16 @@ private struct HistoryRow: View {
                     HStack {
                         Text(entry.isCompleted ? "Watched" : "\(MediaFormatting.duration(entry.positionSeconds)) of \(MediaFormatting.duration(duration))")
                         Spacer()
-                        Text(entry.updatedAt, style: .relative)
+                        Text(lastPlayedText)
+                            .lineLimit(1)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 } else {
-                    Text(entry.updatedAt, style: .relative)
+                    Text(lastPlayedText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
 

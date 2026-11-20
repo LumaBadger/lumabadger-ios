@@ -61,4 +61,13 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
     public var localURL: URL? {
         localPath.map { URL(fileURLWithPath: $0) }
     }
+
+    /// A downloaded file that can actually be opened right now.
+    public var playableLocalURL: URL? {
+        guard state.canPlay, let url = localURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+        return url
+    }
 }
