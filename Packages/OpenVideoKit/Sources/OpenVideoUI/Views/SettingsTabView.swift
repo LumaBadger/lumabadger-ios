@@ -66,6 +66,24 @@ public struct SettingsTabView: View {
                     }
                 }
 
+                if let info = app.serverInfo {
+                    Section("Server Details") {
+                        LabeledContent("Name", value: info.name)
+                        if let version = info.version {
+                            LabeledContent("Version", value: version)
+                        }
+                        if let pairingRequired = info.pairingRequired {
+                            LabeledContent("Pairing Required", value: pairingRequired ? "Yes" : "No")
+                        }
+                        if let pairingAvailable = info.pairingAvailable {
+                            LabeledContent("Pairing Available", value: pairingAvailable ? "Yes" : "No")
+                        }
+                        if !info.capabilities.isEmpty {
+                            LabeledContent("Capabilities", value: info.capabilities.joined(separator: ", "))
+                        }
+                    }
+                }
+
                 Section("Playback") {
                     Picker("Streaming Quality", selection: $qualityRawValue) {
                         ForEach(StreamingQuality.allCases) { quality in

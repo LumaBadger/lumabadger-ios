@@ -19,11 +19,24 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     public var id: String?
     public var name: String
     public var version: String?
+    public var pairingRequired: Bool?
+    public var pairingAvailable: Bool?
+    public var capabilities: [String]
 
-    public init(id: String? = nil, name: String, version: String? = nil) {
+    public init(
+        id: String? = nil,
+        name: String,
+        version: String? = nil,
+        pairingRequired: Bool? = nil,
+        pairingAvailable: Bool? = nil,
+        capabilities: [String] = []
+    ) {
         self.id = id
         self.name = name
         self.version = version
+        self.pairingRequired = pairingRequired
+        self.pairingAvailable = pairingAvailable
+        self.capabilities = capabilities
     }
 }
 

@@ -167,6 +167,29 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(requestedPaths, ["GET /api/v1/auth/devices", "DELETE /api/v1/auth/devices/d1"])
     }
 
+    func testServerInfoDecodesPairingAndCapabilities() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/v1/server/info")
+            return self.response(for: request, json: """
+            {
+              "name": "Living Room",
+              "version": "2.4.0",
+              "pairing_required": true,
+              "pairing_available": false,
+              "capabilities": ["source_browsing", "hls_transcoding", "device_pairing"]
+            }
+            """)
+        }
+
+        let info = try await makeClient().serverInfo()
+        XCTAssertEqual(info.name, "Living Room")
+        XCTAssertEqual(info.version, "2.4.0")
+        XCTAssertEqual(info.pairingRequired, true)
+        XCTAssertEqual(info.pairingAvailable, false)
+        XCTAssertEqual(info.capabilities, ["source_browsing", "hls_transcoding", "device_pairing"])
+    }
+
     func testUnauthorizedErrorSurfacesServerMessage() async {
         MockURLProtocol.handler = { request in
             self.response(for: request, status: 401, json: #"{"error":"Invalid PIN"}"#)

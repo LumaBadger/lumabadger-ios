@@ -47,6 +47,7 @@ public final class AppEnvironment {
     public private(set) var discoveredServers: [DiscoveredServer] = []
     public private(set) var connectionState: ConnectionState = .disconnected
     public private(set) var activeServer: ServerBookmark?
+    public private(set) var serverInfo: ServerInfo?
     public private(set) var client: OpenVideoAPIClient?
     public private(set) var downloads: DownloadManager?
     public private(set) var isDiscovering = false
@@ -162,14 +163,16 @@ public final class AppEnvironment {
             let client = OpenVideoAPIClient(
                 configuration: APIConfiguration(baseURL: bookmark.baseURL, token: token)
             )
-            _ = try await client.serverInfo()
+            let info = try await client.serverInfo()
             self.client = client
+            self.serverInfo = info
             self.activeServer = bookmark
             connectionState = .connected(bookmark)
             try? repository?.markUsed(id: bookmark.id)
             reloadBookmarks()
         } catch {
             client = nil
+            serverInfo = nil
             activeServer = nil
             connectionState = .failed(error.localizedDescription)
             if !silently {
@@ -185,6 +188,7 @@ public final class AppEnvironment {
 
     public func disconnect() {
         client = nil
+        serverInfo = nil
         activeServer = nil
         connectionState = .disconnected
     }
@@ -209,9 +213,11 @@ public final class AppEnvironment {
         try repository?.save(bookmark)
         reloadBookmarks()
 
-        client = OpenVideoAPIClient(
+        let client = OpenVideoAPIClient(
             configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
         )
+        self.client = client
+        serverInfo = try? await client.serverInfo()
         activeServer = bookmark
         connectionState = .connected(bookmark)
         banner = nil
@@ -226,9 +232,11 @@ public final class AppEnvironment {
         try repository?.save(bookmark)
         reloadBookmarks()
 
-        client = OpenVideoAPIClient(
+        let client = OpenVideoAPIClient(
             configuration: APIConfiguration(baseURL: bookmark.baseURL, token: response.clientToken)
         )
+        self.client = client
+        serverInfo = try? await client.serverInfo()
         activeServer = bookmark
         connectionState = .connected(bookmark)
         banner = nil
