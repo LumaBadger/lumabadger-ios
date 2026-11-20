@@ -122,6 +122,13 @@ public struct OpenVideoAPIClient: Sendable {
         return response.items
     }
 
+    public func mediaDetails(mediaID: String) async throws -> MediaDetails {
+        try await send(
+            try request("GET", path: "api/v1/media/\(pathEscape(mediaID))"),
+            as: MediaDetails.self
+        )
+    }
+
     public func thumbnailRequest(mediaID: String) throws -> URLRequest {
         try request(
             "GET",

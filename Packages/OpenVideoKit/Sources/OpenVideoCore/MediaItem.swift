@@ -1,5 +1,95 @@
 import Foundation
 
+public struct MediaStreamInfo: Codable, Hashable, Sendable {
+    public var index: Int
+    public var codecType: String
+    public var codecName: String?
+    public var width: Int?
+    public var height: Int?
+    public var sampleAspectRatio: String?
+    public var displayAspectRatio: String?
+    public var aspectRatio: Double?
+    public var rotationDegrees: Int?
+    public var sampleRate: Int?
+    public var channels: Int?
+    public var channelLayout: String?
+
+    public init(
+        index: Int,
+        codecType: String,
+        codecName: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        sampleAspectRatio: String? = nil,
+        displayAspectRatio: String? = nil,
+        aspectRatio: Double? = nil,
+        rotationDegrees: Int = 0,
+        sampleRate: Int? = nil,
+        channels: Int? = nil,
+        channelLayout: String? = nil
+    ) {
+        self.index = index
+        self.codecType = codecType
+        self.codecName = codecName
+        self.width = width
+        self.height = height
+        self.sampleAspectRatio = sampleAspectRatio
+        self.displayAspectRatio = displayAspectRatio
+        self.aspectRatio = aspectRatio
+        self.rotationDegrees = rotationDegrees
+        self.sampleRate = sampleRate
+        self.channels = channels
+        self.channelLayout = channelLayout
+    }
+
+    public var isVideo: Bool { codecType == "video" }
+    public var isAudio: Bool { codecType == "audio" }
+    public var isSubtitle: Bool { codecType == "subtitle" }
+}
+
+public struct MediaDetails: Codable, Hashable, Sendable {
+    public var formatName: String?
+    public var durationSeconds: Double?
+    public var streams: [MediaStreamInfo]
+
+    public init(
+        formatName: String? = nil,
+        durationSeconds: Double? = nil,
+        streams: [MediaStreamInfo]
+    ) {
+        self.formatName = formatName
+        self.durationSeconds = durationSeconds
+        self.streams = streams
+    }
+
+    public var videoStream: MediaStreamInfo? {
+        streams.first(where: \.isVideo)
+    }
+
+    public var audioStreams: [MediaStreamInfo] {
+        streams.filter(\.isAudio)
+    }
+
+    public var subtitleStreams: [MediaStreamInfo] {
+        streams.filter(\.isSubtitle)
+    }
+
+    public var displayAspectRatio: Double? {
+        guard let video = videoStream else { return nil }
+        if let ratio = video.aspectRatio, ratio > 0 {
+            return ratio
+        }
+        guard let width = video.width, let height = video.height, width > 0, height > 0 else {
+            return nil
+        }
+        let rotation = video.rotationDegrees ?? 0
+        let quarterTurned = ((rotation % 180) + 180) % 180 == 90
+        return quarterTurned
+            ? Double(height) / Double(width)
+            : Double(width) / Double(height)
+    }
+}
+
 public enum MediaOrientation: String, Codable, Sendable {
     case portrait
     case landscape

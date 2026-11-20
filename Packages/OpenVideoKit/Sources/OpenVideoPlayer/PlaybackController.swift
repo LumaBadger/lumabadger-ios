@@ -102,9 +102,11 @@ public final class PlaybackController {
         }
 
         do {
+            let details = try? await client.mediaDetails(mediaID: mediaID)
             let session = try await client.createPlaybackSession(mediaID: mediaID, quality: quality)
             self.session = session
-            self.duration = session.durationSeconds ?? 0
+            self.duration = session.durationSeconds ?? details?.durationSeconds ?? 0
+            self.videoAspectRatio = details?.displayAspectRatio
             self.subtitles = session.subtitles
 
             if let resume = session.resumePositionSeconds, resume > 0 {

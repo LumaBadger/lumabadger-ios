@@ -210,6 +210,43 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/playback/s1/master.m3u8")
     }
 
+    func testMediaDetailsDecodesProbeStreams() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/v1/media/v1")
+            return self.response(for: request, json: """
+            {
+              "format_name": "mov,mp4,m4a",
+              "duration_seconds": 42.5,
+              "streams": [
+                {
+                  "index": 0,
+                  "codec_type": "video",
+                  "codec_name": "h264",
+                  "width": 1920,
+                  "height": 1080,
+                  "aspect_ratio": 1.7777778,
+                  "rotation_degrees": 0
+                },
+                {
+                  "index": 1,
+                  "codec_type": "audio",
+                  "codec_name": "aac",
+                  "channels": 2,
+                  "channel_layout": "stereo"
+                }
+              ]
+            }
+            """)
+        }
+
+        let details = try await makeClient().mediaDetails(mediaID: "v1")
+        XCTAssertEqual(details.durationSeconds, 42.5)
+        XCTAssertEqual(details.videoStream?.codecName, "h264")
+        XCTAssertEqual(details.audioStreams.count, 1)
+        XCTAssertEqual(details.displayAspectRatio ?? 0, 1.7777778, accuracy: 0.0001)
+    }
+
     func testEndPlaybackSessionDeletesSession() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "DELETE")
