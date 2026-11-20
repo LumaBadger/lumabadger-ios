@@ -3,25 +3,15 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 60;
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1A0000000000000000000022 /* OpenVideoUI in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OpenVideoUI */; };
 		1A0000000000000000000023 /* OpenVideoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000007 /* OpenVideoApp.swift */; };
 		1A0000000000000000000024 /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000008 /* RootTabView.swift */; };
 		1A0000000000000000000025 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000009 /* Assets.xcassets */; };
-		1A0000000000000000000022 /* OpenVideoUI in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OpenVideoUI */; };
 /* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-		1A0000000000000000000027 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 1A0000000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 1A0000000000000000000010;
-			remoteInfo = OpenVideo;
-		};
-/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		1A0000000000000000000006 /* OpenVideo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenVideo.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -294,12 +284,14 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OpenVideo/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OpenVideo;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.openvideo.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -321,12 +313,14 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = OpenVideo/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = OpenVideo;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.openvideo.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
