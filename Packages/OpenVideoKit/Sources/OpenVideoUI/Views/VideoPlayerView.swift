@@ -13,6 +13,7 @@ public struct VideoPlayerView: View {
     @State private var scrubPosition: Double = 0
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
+    @State private var pictureInPicture = PictureInPictureController()
 
     public init(
         mediaID: String,
@@ -36,7 +37,11 @@ public struct VideoPlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            VideoSurfaceView(player: controller.player, gravity: controller.gravity)
+            VideoSurfaceView(
+                player: controller.player,
+                gravity: controller.gravity,
+                pictureInPicture: pictureInPicture
+            )
                 .ignoresSafeArea()
                 .onTapGesture {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -84,6 +89,12 @@ public struct VideoPlayerView: View {
                 controller.start(from: 0)
             }
             scheduleAutoHide()
+        }
+        .onAppear {
+            pictureInPicture.onRestore = {
+                withAnimation(.easeInOut(duration: 0.2)) { controlsVisible = true }
+                scheduleAutoHide()
+            }
         }
         .onDisappear {
             hideTask?.cancel()
@@ -133,6 +144,23 @@ public struct VideoPlayerView: View {
                 audioMenu
 
                 subtitleMenu
+
+                if pictureInPicture.isSupported {
+                    Button {
+                        if !pictureInPicture.isActive {
+                            controller.prepareForPictureInPicture()
+                        }
+                        pictureInPicture.toggle()
+                        scheduleAutoHide()
+                    } label: {
+                        Image(systemName: pictureInPicture.isActive ? "pip.exit" : "pip.enter")
+                            .font(.headline)
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .disabled(controller.status != .ready)
+                    .accessibilityLabel(pictureInPicture.isActive ? "Exit Picture in Picture" : "Start Picture in Picture")
+                }
 
                 Button {
                     controller.gravity = controller.gravity == .resizeAspect ? .resizeAspectFill : .resizeAspect

@@ -187,6 +187,11 @@ public final class PlaybackController {
         seek(to: currentTime + seconds)
     }
 
+    /// Picture in Picture requires an active playback audio session.
+    public func prepareForPictureInPicture() {
+        nowPlaying.configureAudioSession()
+    }
+
     /// Flushes the final progress update and tears down timers. Call from the
     /// view's `onDisappear`.
     public func finish() {
