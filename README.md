@@ -167,7 +167,7 @@ TabView
   - End-to-end verification over both local Bonjour and remote Tailscale/HTTPS connections.
   - App Store readiness, app icons, and accessibility labels.
 
-- [ ] **Milestone 7: Remaining Client Gaps & Hardening**
+- [x] **Milestone 7: Remaining Client Gaps & Hardening**
   - **P1 — User-visible**
     - Use `GET /api/v1/history` as a resume fallback when a playback response omits `resume_position_seconds`.
     - Build subtitle tracks from `MediaDetails.subtitleStreams` and `/api/v1/subtitles/{media_id}/{track_id}.vtt` when playback responses do not include them.
