@@ -16,7 +16,7 @@ public final class PlaybackController {
         case failed(String)
     }
 
-    public let mediaID: String
+    public private(set) var mediaID: String
     public let title: String
     public let isAudio: Bool
     public let player = AVPlayer()
@@ -44,6 +44,7 @@ public final class PlaybackController {
     private let client: OpenVideoAPIClient?
     private let quality: String?
     private let localURL: URL?
+    private let staleMediaResolver: (@MainActor () async -> String?)?
     private let subtitleLoader = SubtitleLoader()
     private let nowPlaying = NowPlayingController()
     private var audioGroup: AVMediaSelectionGroup?
@@ -60,7 +61,8 @@ public final class PlaybackController {
         client: OpenVideoAPIClient? = nil,
         quality: String? = nil,
         isAudio: Bool = false,
-        localURL: URL? = nil
+        localURL: URL? = nil,
+        staleMediaResolver: (@MainActor () async -> String?)? = nil
     ) {
         self.mediaID = mediaID
         self.title = title
@@ -68,6 +70,7 @@ public final class PlaybackController {
         self.quality = quality
         self.isAudio = isAudio
         self.localURL = localURL
+        self.staleMediaResolver = staleMediaResolver
         player.allowsExternalPlayback = true
         player.preventsDisplaySleepDuringVideoPlayback = true
         if isAudio {
@@ -102,31 +105,85 @@ public final class PlaybackController {
         }
 
         do {
-            let details = try? await client.mediaDetails(mediaID: mediaID)
-            let session = try await client.createPlaybackSession(mediaID: mediaID, quality: quality)
-            self.session = session
-            self.duration = session.durationSeconds ?? details?.durationSeconds ?? 0
-            self.videoAspectRatio = details?.displayAspectRatio
-            self.subtitles = session.subtitles
-
-            if let resume = session.resumePositionSeconds, resume > 0 {
-                let decision = ResumePolicy.decision(
-                    position: resume,
-                    duration: session.durationSeconds
-                )
-                if case let .resume(at) = decision {
-                    suggestedStart = at
-                    currentTime = at
-                }
-            }
-
-            let asset = makeAsset(for: session.url)
-            let item = AVPlayerItem(asset: asset)
-            player.replaceCurrentItem(with: item)
-            await loadAudioTracks()
+            try await loadRemoteSession(using: client, allowStaleRetry: true)
             status = .ready
+        } catch let error as APIError where error.isUnsupportedMedia {
+            status = .failed(
+                "This file uses a container or codec the server cannot prepare for this device. "
+                    + "Ask the server owner to enable transcoding for \(title)."
+            )
+        } catch let error as APIError
+            where isAudio && (error.statusCode ?? 0) >= 400 && (error.statusCode ?? 0) < 500 {
+            status = .failed(
+                "This audio format is not supported. Ask the server owner to enable "
+                    + "an AVFoundation-compatible audio stream."
+            )
         } catch {
             status = .failed(error.localizedDescription)
+        }
+    }
+
+    private func loadRemoteSession(using client: OpenVideoAPIClient, allowStaleRetry: Bool) async throws {
+        let details: MediaDetails?
+        do {
+            details = try await client.mediaDetails(mediaID: mediaID)
+        } catch let error as APIError where error.isNotFound && allowStaleRetry {
+            details = nil
+        }
+
+        let session: PlaybackSession
+        do {
+            session = try await client.createPlaybackSession(mediaID: mediaID, quality: quality)
+        } catch let error as APIError where error.isNotFound && allowStaleRetry {
+            guard let freshID = await staleMediaResolver?(), freshID != mediaID else {
+                throw error
+            }
+            mediaID = freshID
+            return try await loadRemoteSession(using: client, allowStaleRetry: false)
+        }
+
+        self.session = session
+        duration = session.durationSeconds ?? details?.durationSeconds ?? 0
+        videoAspectRatio = details?.displayAspectRatio
+        subtitles = session.subtitles.isEmpty
+            ? fallbackSubtitles(from: details)
+            : session.subtitles
+
+        var resume = session.resumePositionSeconds
+        if resume == nil,
+           let history = try? await client.history(),
+           let entry = history.first(where: { $0.mediaID == mediaID }) {
+            resume = entry.positionSeconds
+        }
+        if let resume, resume > 0 {
+            let decision = ResumePolicy.decision(
+                position: resume,
+                duration: session.durationSeconds ?? details?.durationSeconds
+            )
+            if case let .resume(at) = decision {
+                suggestedStart = at
+                currentTime = at
+            }
+        }
+
+        let asset = makeAsset(for: session.url)
+        player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+        await loadAudioTracks()
+    }
+
+    private func fallbackSubtitles(from details: MediaDetails?) -> [SubtitleTrack] {
+        guard let details, let client else { return [] }
+        return details.subtitleStreams.compactMap { stream in
+            guard let url = client.subtitleURL(mediaID: mediaID, trackID: String(stream.index)) else {
+                return nil
+            }
+            let label = stream.title ?? stream.language ?? "Subtitle \(stream.index)"
+            return SubtitleTrack(
+                id: "stream-\(stream.index)",
+                label: label,
+                language: stream.language,
+                url: url
+            )
         }
     }
 
@@ -195,11 +252,13 @@ public final class PlaybackController {
     /// Flushes the final progress update and tears down timers. Call from the
     /// view's `onDisappear`.
     public func finish() {
-        guard didStart else { return }
-        updateCurrentTime()
-        pause()
+        if didStart {
+            updateCurrentTime()
+            pause()
+        }
         ticker?.cancel()
         ticker = nil
+        player.pause()
         player.replaceCurrentItem(with: nil)
         nowPlaying.deactivate()
 
@@ -209,6 +268,7 @@ public final class PlaybackController {
             }
         }
         session = nil
+        didStart = false
     }
 
     // MARK: - Subtitles
