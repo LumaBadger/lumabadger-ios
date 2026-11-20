@@ -65,11 +65,10 @@ public struct OpenVideoAPIClient: Sendable {
         return response.items
     }
 
-    public func thumbnailRequest(mediaID: String, maxDimension: Int = 480) throws -> URLRequest {
+    public func thumbnailRequest(mediaID: String) throws -> URLRequest {
         try request(
             "GET",
-            path: "api/v1/thumbnails/\(pathEscape(mediaID))",
-            query: [URLQueryItem(name: "size", value: "\(maxDimension)")]
+            path: "api/v1/thumbnails/\(pathEscape(mediaID)).jpg"
         )
     }
 

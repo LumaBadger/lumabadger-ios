@@ -123,6 +123,8 @@ final class APIClientTests: XCTestCase {
             XCTFail("Expected pairing to fail")
         } catch let error as APIError {
             XCTAssertEqual(error, .http(status: 401, message: "Invalid PIN"))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
         }
     }
 
@@ -154,6 +156,15 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.resumePositionSeconds, 120)
     }
 
+    func testThumbnailRequestUsesJPGExtension() throws {
+        let request = try makeClient().thumbnailRequest(mediaID: "abc123")
+
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.url?.path, "/api/v1/thumbnails/abc123.jpg")
+        XCTAssertNil(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.query)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
+    }
+
     func testHistoryUpdateUsesPutAndSnakeCaseBody() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "PUT")
@@ -180,6 +191,8 @@ final class APIClientTests: XCTestCase {
             guard case .decodingFailed = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
+        } catch {
+            XCTFail("Unexpected error: \(error)")
         }
     }
 
@@ -192,6 +205,8 @@ final class APIClientTests: XCTestCase {
             guard case .transport = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
+        } catch {
+            XCTFail("Unexpected error: \(error)")
         }
     }
 }
