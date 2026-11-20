@@ -486,6 +486,29 @@ final class APIClientTests: XCTestCase {
         try await makeClient().updateHistory(mediaID: "v1", position: 45, duration: 600)
     }
 
+    func testDeleteHistoryEntryUsesDelete() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertEqual(request.url?.path, "/api/v1/history/v1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
+            let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+            return (response, Data())
+        }
+
+        try await makeClient().deleteHistoryEntry(mediaID: "v1")
+    }
+
+    func testClearHistoryUsesCollectionDelete() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertEqual(request.url?.path, "/api/v1/history")
+            let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+            return (response, Data())
+        }
+
+        try await makeClient().clearHistory()
+    }
+
     func testMalformedJSONThrowsDecodingError() async {
         MockURLProtocol.handler = { request in
             self.response(for: request, json: #"{"unexpected":true}"#)

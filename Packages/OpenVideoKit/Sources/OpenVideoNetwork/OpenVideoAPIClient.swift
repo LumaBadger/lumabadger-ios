@@ -189,6 +189,18 @@ public struct OpenVideoAPIClient: Sendable {
         return response.items
     }
 
+    public func deleteHistoryEntry(mediaID: String) async throws {
+        _ = try await sendWithoutContent(
+            try request("DELETE", path: "api/v1/history/\(pathEscape(mediaID))")
+        )
+    }
+
+    public func clearHistory() async throws {
+        _ = try await sendWithoutContent(
+            try request("DELETE", path: "api/v1/history")
+        )
+    }
+
     public func mediaDetails(mediaID: String) async throws -> MediaDetails {
         try await send(
             try request("GET", path: "api/v1/media/\(pathEscape(mediaID))"),
