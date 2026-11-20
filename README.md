@@ -186,3 +186,7 @@ TabView
     - Validate the saved token during connect and present a re-pair flow when an authenticated request returns 401.
     - Always end prepared playback sessions on view teardown, even when playback never started, to avoid orphaned HLS transcodes.
     - Parse Bonjour TXT records (`server_id`, `version`, `requires_auth`) and deduplicate saved bookmarks by server identity.
+
+- [ ] **Milestone 8: Audio Playback Coverage & Hardening**
+  - Declare the remaining AVFoundation-native audio capabilities (ADTS AAC, CAF, and AIFF big-endian PCM) and verify direct/HLS playback for M4A/AAC, MP3, WAV/PCM, AIFF, and CAF. Keep FLAC and Opus server-transcoded per the codec strategy.
+  - Handle `AVAudioSession` interruptions and route changes for background audio, such as phone calls, Siri, and headphone disconnects, reacting appropriately when playback can resume.
