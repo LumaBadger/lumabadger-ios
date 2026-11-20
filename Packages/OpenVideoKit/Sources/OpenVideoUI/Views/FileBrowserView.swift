@@ -17,6 +17,11 @@ public struct FileBrowserView: View {
         _model = State(initialValue: BrowseViewModel(client: client, path: path))
     }
 
+    init(client: OpenVideoAPIClient, location: BrowseLocation) {
+        self.client = client
+        _model = State(initialValue: BrowseViewModel(client: client, location: location))
+    }
+
     private var quality: StreamingQuality {
         StreamingQuality(rawValue: qualityRawValue) ?? .original
     }
@@ -56,7 +61,9 @@ public struct FileBrowserView: View {
             if !model.folders.isEmpty {
                 Section("Folders") {
                     ForEach(model.folders) { folder in
-                        NavigationLink(value: folder) {
+                        NavigationLink {
+                            FileBrowserView(client: client, location: model.childLocation(for: folder))
+                        } label: {
                             Label(folder.name, systemImage: "folder.fill")
                                 .labelStyle(.titleAndIcon)
                         }
@@ -85,12 +92,28 @@ public struct FileBrowserView: View {
                     }
                 }
             }
+
+            if model.nextCursor != nil {
+                Section {
+                    Button {
+                        Task { await model.loadMore() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if model.isLoading {
+                                ProgressView()
+                            } else {
+                                Text("Load More")
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(model.isLoading)
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(model.title)
-        .navigationDestination(for: MediaItem.self) { folder in
-            FileBrowserView(client: client, path: folder.path)
-        }
         .refreshable {
             await model.refresh()
         }

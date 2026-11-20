@@ -82,6 +82,52 @@ public struct OpenVideoAPIClient: Sendable {
         return try await send(request, as: DirectoryListing.self)
     }
 
+    public func sources() async throws -> [MediaSource] {
+        try await send(try request("GET", path: "api/v1/sources"), as: [MediaSource].self)
+    }
+
+    public func browseSource(
+        sourceID: String,
+        limit: Int? = nil,
+        cursor: String? = nil
+    ) async throws -> SourceDirectoryListing {
+        try await browseIdentifiers(
+            path: "api/v1/sources/\(pathEscape(sourceID))/browse",
+            limit: limit,
+            cursor: cursor
+        )
+    }
+
+    public func browseDirectory(
+        directoryID: String,
+        limit: Int? = nil,
+        cursor: String? = nil
+    ) async throws -> SourceDirectoryListing {
+        try await browseIdentifiers(
+            path: "api/v1/browse/\(pathEscape(directoryID))",
+            limit: limit,
+            cursor: cursor
+        )
+    }
+
+    private func browseIdentifiers(
+        path: String,
+        limit: Int?,
+        cursor: String?
+    ) async throws -> SourceDirectoryListing {
+        var query: [URLQueryItem] = []
+        if let limit {
+            query.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+        if let cursor, !cursor.isEmpty {
+            query.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        return try await send(
+            try request("GET", path: path, query: query),
+            as: SourceDirectoryListing.self
+        )
+    }
+
     public func createPlaybackSession(mediaID: String, quality: String? = nil) async throws -> PlaybackSession {
         var query: [URLQueryItem] = []
         if let quality {

@@ -4,26 +4,52 @@ import Observation
 import OpenVideoCore
 import OpenVideoNetwork
 
+enum BrowseLocation: Hashable, Sendable {
+    case path(String)
+    case source(id: String, name: String)
+    case directory(id: String, name: String)
+}
+
 /// Loads one directory listing from the server and exposes it to SwiftUI.
 @MainActor
 @Observable
 public final class BrowseViewModel {
-    public let path: String
     public private(set) var listing: DirectoryListing?
     public private(set) var isLoading = false
+    public private(set) var nextCursor: String?
     public var errorMessage: String?
 
     private let client: OpenVideoAPIClient
+    private let location: BrowseLocation
 
     public init(client: OpenVideoAPIClient, path: String) {
         self.client = client
-        self.path = path
+        self.location = .path(path)
+    }
+
+    init(client: OpenVideoAPIClient, location: BrowseLocation) {
+        self.client = client
+        self.location = location
+    }
+
+    public var path: String {
+        switch location {
+        case let .path(path):
+            return path
+        case let .source(_, name), let .directory(_, name):
+            return name
+        }
     }
 
     public var title: String {
-        guard let listing else { return path }
-        if listing.path == "/" { return "Files" }
-        return (listing.path as NSString).lastPathComponent
+        switch location {
+        case let .path(path):
+            guard let listing else { return path }
+            if listing.path == "/" { return "Files" }
+            return (listing.path as NSString).lastPathComponent
+        case let .source(_, name), let .directory(_, name):
+            return name
+        }
     }
 
     public var folders: [MediaItem] {
@@ -55,15 +81,62 @@ public final class BrowseViewModel {
         await fetch()
     }
 
-    private func fetch() async {
+    public func loadMore() async {
+        guard let cursor = nextCursor, !isLoading else { return }
+        await fetch(cursor: cursor)
+    }
+
+    func childLocation(for item: MediaItem) -> BrowseLocation {
+        switch location {
+        case let .path(path):
+            if path == "/" {
+                return .source(id: item.id, name: item.name)
+            }
+            return .path(item.path)
+        case .source, .directory:
+            return .directory(id: item.id, name: item.name)
+        }
+    }
+
+    private func fetch(cursor: String? = nil) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            listing = try await client.browse(path: path)
+            switch location {
+            case let .path(path):
+                if path == "/", cursor == nil {
+                    let sources = try await client.sources()
+                    listing = DirectoryListing(
+                        path: "/",
+                        parentPath: nil,
+                        items: sources.map {
+                            MediaItem(id: $0.id, name: $0.name, path: "/\($0.id)", kind: .folder)
+                        }
+                    )
+                    nextCursor = nil
+                } else {
+                    listing = try await client.browse(path: path)
+                    nextCursor = nil
+                }
+            case let .source(id, _):
+                let page = try await client.browseSource(sourceID: id, cursor: cursor)
+                apply(page, replacing: cursor == nil)
+            case let .directory(id, _):
+                let page = try await client.browseDirectory(directoryID: id, cursor: cursor)
+                apply(page, replacing: cursor == nil)
+            }
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func apply(_ page: SourceDirectoryListing, replacing: Bool) {
+        let items = replacing
+            ? page.items
+            : (listing?.items ?? []) + page.items
+        listing = DirectoryListing(path: path, parentPath: nil, items: items)
+        nextCursor = page.nextCursor
     }
 }
 #endif

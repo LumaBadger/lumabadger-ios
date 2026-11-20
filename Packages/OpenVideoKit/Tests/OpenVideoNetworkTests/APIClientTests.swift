@@ -190,6 +190,53 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(info.capabilities, ["source_browsing", "hls_transcoding", "device_pairing"])
     }
 
+    func testSourcesAndOpaqueDirectoryBrowsing() async throws {
+        var requested: [String] = []
+        MockURLProtocol.handler = { request in
+            requested.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+            if request.url?.path == "/api/v1/sources" {
+                return self.response(for: request, json: #"[{"id":"movies","name":"Movies"}]"#)
+            }
+            if request.url?.path == "/api/v1/sources/movies/browse" {
+                return self.response(for: request, json: """
+                {
+                  "source_id": "movies",
+                  "directory_id": "root-dir",
+                  "entries": [
+                    {"id": "dir-1", "name": "Sci-Fi", "kind": "directory", "size_bytes": null, "modified_at": 1700000000},
+                    {"id": "media-1", "name": "Arrival.mkv", "kind": "video", "size_bytes": 900, "modified_at": 1700000100}
+                  ]
+                }
+                """)
+            }
+            XCTAssertEqual(
+                URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems,
+                [URLQueryItem(name: "limit", value: "50"), URLQueryItem(name: "cursor", value: "next")]
+            )
+            return self.response(for: request, json: #"{"source_id":"movies","directory_id":"dir-1","entries":[]}"#)
+        }
+
+        let client = makeClient()
+        let sources = try await client.sources()
+        XCTAssertEqual(sources, [MediaSource(id: "movies", name: "Movies")])
+
+        let root = try await client.browseSource(sourceID: "movies")
+        XCTAssertEqual(root.directoryID, "root-dir")
+        XCTAssertEqual(root.items.count, 2)
+        XCTAssertEqual(root.items[0].kind, .folder)
+        XCTAssertEqual(root.items[1].kind, .video)
+        XCTAssertEqual(root.items[1].sizeBytes, 900)
+
+        let child = try await client.browseDirectory(directoryID: "dir-1", limit: 50, cursor: "next")
+        XCTAssertEqual(child.directoryID, "dir-1")
+        XCTAssertTrue(child.items.isEmpty)
+        XCTAssertEqual(requested, [
+            "GET /api/v1/sources",
+            "GET /api/v1/sources/movies/browse",
+            "GET /api/v1/browse/dir-1",
+        ])
+    }
+
     func testUnauthorizedErrorSurfacesServerMessage() async {
         MockURLProtocol.handler = { request in
             self.response(for: request, status: 401, json: #"{"error":"Invalid PIN"}"#)
