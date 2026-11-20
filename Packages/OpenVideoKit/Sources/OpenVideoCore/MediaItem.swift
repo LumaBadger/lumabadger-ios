@@ -13,6 +13,8 @@ public struct MediaStreamInfo: Codable, Hashable, Sendable {
     public var sampleRate: Int?
     public var channels: Int?
     public var channelLayout: String?
+    public var language: String?
+    public var title: String?
 
     public init(
         index: Int,
@@ -26,7 +28,9 @@ public struct MediaStreamInfo: Codable, Hashable, Sendable {
         rotationDegrees: Int = 0,
         sampleRate: Int? = nil,
         channels: Int? = nil,
-        channelLayout: String? = nil
+        channelLayout: String? = nil,
+        language: String? = nil,
+        title: String? = nil
     ) {
         self.index = index
         self.codecType = codecType
@@ -40,6 +44,8 @@ public struct MediaStreamInfo: Codable, Hashable, Sendable {
         self.sampleRate = sampleRate
         self.channels = channels
         self.channelLayout = channelLayout
+        self.language = language
+        self.title = title
     }
 
     public var isVideo: Bool { codecType == "video" }
@@ -102,6 +108,7 @@ public struct MediaItem: Identifiable, Codable, Hashable, Sendable {
         case folder
         case video
         case audio
+        case image
         case other
     }
 
@@ -166,5 +173,25 @@ public struct MediaItem: Identifiable, Codable, Hashable, Sendable {
 
     public var isPlayable: Bool {
         kind == .video || kind == .audio
+    }
+
+    public var isImage: Bool {
+        kind == .image
+    }
+
+    public var fileExtension: String {
+        (name as NSString).pathExtension.lowercased()
+    }
+
+    /// Whether this original file can be opened by AVFoundation after download.
+    public var supportsOfflinePlayback: Bool {
+        switch kind {
+        case .video:
+            return ["mp4", "m4v", "mov"].contains(fileExtension)
+        case .audio:
+            return ["m4a", "mp3", "wav", "aif", "aiff", "caf", "alac"].contains(fileExtension)
+        default:
+            return false
+        }
     }
 }

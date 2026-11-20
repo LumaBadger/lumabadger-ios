@@ -27,8 +27,28 @@ final class MockURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
+final class ClientFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = false
+
+    var value: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func set() {
+        lock.lock()
+        storage = true
+        lock.unlock()
+    }
+}
+
 final class APIClientTests: XCTestCase {
-    private func makeClient(token: String? = "secret-token") -> OpenVideoAPIClient {
+    private func makeClient(
+        token: String? = "secret-token",
+        onUnauthorized: (@Sendable () -> Void)? = nil
+    ) -> OpenVideoAPIClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         let session = URLSession(configuration: configuration)
@@ -37,7 +57,8 @@ final class APIClientTests: XCTestCase {
                 baseURL: URL(string: "http://127.0.0.1:8080")!,
                 token: token
             ),
-            session: session
+            session: session,
+            onUnauthorized: onUnauthorized
         )
     }
 
@@ -188,6 +209,10 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(info.pairingRequired, true)
         XCTAssertEqual(info.pairingAvailable, false)
         XCTAssertEqual(info.capabilities, ["source_browsing", "hls_transcoding", "device_pairing"])
+        XCTAssertTrue(info.supports(.sourceBrowsing))
+        XCTAssertTrue(info.supports(.hlsTranscoding))
+        XCTAssertFalse(info.supports(.qualitySelection))
+        XCTAssertFalse(info.supports(.imageBrowsing))
     }
 
     func testSourcesAndOpaqueDirectoryBrowsing() async throws {
@@ -250,6 +275,43 @@ final class APIClientTests: XCTestCase {
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
+    }
+
+    func testUnauthorizedDetailSurfacesAndInvokesHook() async {
+        let flag = ClientFlag()
+        MockURLProtocol.handler = { request in
+            self.response(for: request, status: 401, json: #"{"detail":"Pairing token expired"}"#)
+        }
+
+        do {
+            _ = try await makeClient(onUnauthorized: { flag.set() }).sources()
+            XCTFail("Expected request to fail")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .http(status: 401, message: "Pairing token expired"))
+            XCTAssertTrue(error.isUnauthorized)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertTrue(flag.value)
+    }
+
+    func testSubtitleAndImageURLs() async throws {
+        let client = makeClient()
+        let subtitleURL = try XCTUnwrap(client.subtitleURL(mediaID: "media-1", trackID: "track-2"))
+        XCTAssertEqual(subtitleURL.path, "/api/v1/subtitles/media-1/track-2.vtt")
+
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/media/media-1/download")
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "image/jpeg"]
+            )!
+            return (response, Data([0xFF, 0xD8, 0xFF]))
+        }
+        let data = try await client.imageData(mediaID: "media-1")
+        XCTAssertEqual(data, Data([0xFF, 0xD8, 0xFF]))
     }
 
     func testPlaybackSessionDecodesSubtitlesAndResume() async throws {

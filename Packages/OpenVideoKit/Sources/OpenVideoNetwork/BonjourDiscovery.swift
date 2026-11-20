@@ -82,14 +82,26 @@ public final class BonjourDiscovery: @unchecked Sendable {
     private func update(results: Set<NWBrowser.Result>) {
         var discovered: [DiscoveredServer] = []
         for result in results {
+            let metadata = txtMetadata(from: result)
             switch result.endpoint {
             case let .service(name, _, domain, _):
-                discovered.append(DiscoveredServer(serviceName: name, domain: domain))
+                discovered.append(
+                    DiscoveredServer(
+                        serviceName: name,
+                        domain: domain,
+                        serverID: metadata.serverID,
+                        version: metadata.version,
+                        requiresPairing: metadata.requiresPairing
+                    )
+                )
             case let .hostPort(host, port):
                 discovered.append(
                     DiscoveredServer(
                         serviceName: "\(host)",
-                        domain: "\(port.rawValue)"
+                        domain: "\(port.rawValue)",
+                        serverID: metadata.serverID,
+                        version: metadata.version,
+                        requiresPairing: metadata.requiresPairing
                     )
                 )
             default:
@@ -110,5 +122,36 @@ public final class BonjourDiscovery: @unchecked Sendable {
         lock.unlock()
 
         continuation?.yield(snapshot)
+    }
+
+    private func txtMetadata(
+        from result: NWBrowser.Result
+    ) -> (serverID: String?, version: String?, requiresPairing: Bool?) {
+        guard case let .bonjour(txt) = result.metadata else {
+            return (nil, nil, nil)
+        }
+        func value(for key: String) -> String? {
+            guard let entry = txt.getEntry(for: key) else { return nil }
+            switch entry {
+            case let .string(string):
+                return string
+            case let .data(data):
+                return String(data: data, encoding: .utf8)
+            case .empty:
+                return ""
+            case .none:
+                return nil
+            @unknown default:
+                return nil
+            }
+        }
+        let requiresPairing = value(for: "requires_auth").map {
+            ["1", "true", "yes"].contains($0.lowercased())
+        }
+        return (
+            value(for: "server_id"),
+            value(for: "version"),
+            requiresPairing
+        )
     }
 }

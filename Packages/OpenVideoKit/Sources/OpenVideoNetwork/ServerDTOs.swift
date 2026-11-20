@@ -15,6 +15,16 @@ public struct APIConfiguration: Hashable, Sendable {
     }
 }
 
+public enum ServerCapability: String, Sendable {
+    case sourceBrowsing = "source_browsing"
+    case hlsTranscoding = "hls_transcoding"
+    case devicePairing = "device_pairing"
+    case qualitySelection = "quality_selection"
+    case imageBrowsing = "image_browsing"
+    case downloads = "downloads"
+    case subtitles = "subtitles"
+}
+
 public struct ServerInfo: Codable, Hashable, Sendable {
     public var id: String?
     public var name: String
@@ -37,6 +47,17 @@ public struct ServerInfo: Codable, Hashable, Sendable {
         self.pairingRequired = pairingRequired
         self.pairingAvailable = pairingAvailable
         self.capabilities = capabilities
+    }
+
+    public func supports(_ capability: ServerCapability) -> Bool {
+        switch capability {
+        case .qualitySelection:
+            return capabilities.contains { ["quality_selection", "adaptive_hls", "quality"].contains($0) }
+        case .imageBrowsing:
+            return capabilities.contains { ["image_browsing", "images"].contains($0) }
+        default:
+            return capabilities.contains(capability.rawValue)
+        }
     }
 }
 
@@ -97,4 +118,22 @@ struct HistoryResponse: Decodable, Sendable {
 struct ErrorEnvelope: Decodable, Sendable {
     let error: String?
     let message: String?
+    let detail: String?
+
+    var displayMessage: String? {
+        error ?? message ?? detail
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case error
+        case message
+        case detail
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        error = try? container.decodeIfPresent(String.self, forKey: .error)
+        message = try? container.decodeIfPresent(String.self, forKey: .message)
+        detail = try? container.decodeIfPresent(String.self, forKey: .detail)
+    }
 }

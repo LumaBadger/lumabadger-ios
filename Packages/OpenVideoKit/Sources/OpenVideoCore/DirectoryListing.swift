@@ -19,4 +19,8 @@ public struct DirectoryListing: Codable, Hashable, Sendable {
     public var playableItems: [MediaItem] {
         items.filter(\.isPlayable)
     }
+
+    public var imageItems: [MediaItem] {
+        items.filter(\.isImage)
+    }
 }

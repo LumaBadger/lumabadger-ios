@@ -17,6 +17,7 @@ public struct SourceDirectoryEntry: Codable, Hashable, Sendable {
         case directory
         case video
         case audio
+        case image
         case file
     }
 
@@ -68,7 +69,14 @@ public struct SourceDirectoryEntry: Codable, Hashable, Sendable {
         case .directory: return .folder
         case .video: return .video
         case .audio: return .audio
-        case .file: return .other
+        case .image: return .image
+        case .file:
+            switch (name as NSString).pathExtension.lowercased() {
+            case "mp4", "m4v", "mov", "mkv", "avi", "webm": return .video
+            case "mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "caf", "alac", "opus": return .audio
+            case "jpg", "jpeg", "png", "heic", "heif", "gif", "webp": return .image
+            default: return .other
+            }
         }
     }
 

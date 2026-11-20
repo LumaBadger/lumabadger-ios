@@ -28,6 +28,7 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
     public var durationSeconds: Double?
     public var updatedAt: Date
     public var errorMessage: String?
+    public var resumeData: Data?
 
     public init(
         id: String,
@@ -39,7 +40,8 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
         downloadedBytes: Int64 = 0,
         durationSeconds: Double? = nil,
         updatedAt: Date = Date(),
-        errorMessage: String? = nil
+        errorMessage: String? = nil,
+        resumeData: Data? = nil
     ) {
         self.id = id
         self.name = name
@@ -51,6 +53,7 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
         self.durationSeconds = durationSeconds
         self.updatedAt = updatedAt
         self.errorMessage = errorMessage
+        self.resumeData = resumeData
     }
 
     public var progress: Double {
@@ -60,6 +63,22 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
 
     public var localURL: URL? {
         localPath.map { URL(fileURLWithPath: $0) }
+    }
+
+    public var fileExtension: String {
+        (name as NSString).pathExtension.lowercased()
+    }
+
+    /// Whether the downloaded original can be opened by AVFoundation.
+    public var supportsOfflinePlayback: Bool {
+        switch kind {
+        case .video:
+            return ["mp4", "m4v", "mov"].contains(fileExtension)
+        case .audio:
+            return ["m4a", "mp3", "wav", "aif", "aiff", "caf", "alac"].contains(fileExtension)
+        default:
+            return false
+        }
     }
 
     /// A downloaded file that can actually be opened right now.

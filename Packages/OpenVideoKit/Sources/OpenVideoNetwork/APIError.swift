@@ -7,6 +7,23 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
     case decodingFailed(String)
     case transport(String)
 
+    public var statusCode: Int? {
+        guard case let .http(status, _) = self else { return nil }
+        return status
+    }
+
+    public var isUnauthorized: Bool {
+        statusCode == 401 || statusCode == 403
+    }
+
+    public var isUnsupportedMedia: Bool {
+        statusCode == 415
+    }
+
+    public var isNotFound: Bool {
+        statusCode == 404
+    }
+
     public var errorDescription: String? {
         switch self {
         case .invalidBaseURL:

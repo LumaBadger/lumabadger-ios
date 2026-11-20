@@ -37,10 +37,16 @@ private struct ClientPlaybackCapabilities: Encodable {
 public struct OpenVideoAPIClient: Sendable {
     public let configuration: APIConfiguration
     private let session: URLSession
+    private let onUnauthorized: (@Sendable () -> Void)?
 
-    public init(configuration: APIConfiguration, session: URLSession = .shared) {
+    public init(
+        configuration: APIConfiguration,
+        session: URLSession = .shared,
+        onUnauthorized: (@Sendable () -> Void)? = nil
+    ) {
         self.configuration = configuration
         self.session = session
+        self.onUnauthorized = onUnauthorized
     }
 
     public var baseURL: URL { configuration.baseURL }
@@ -190,6 +196,17 @@ public struct OpenVideoAPIClient: Sendable {
         )
     }
 
+    public func subtitleURL(mediaID: String, trackID: String) -> URL? {
+        try? url(
+            path: "api/v1/subtitles/\(pathEscape(mediaID))/\(pathEscape(trackID)).vtt",
+            query: []
+        )
+    }
+
+    public func imageData(mediaID: String) async throws -> Data {
+        try await perform(try downloadRequest(mediaID: mediaID)).0
+    }
+
     public func thumbnailRequest(mediaID: String) throws -> URLRequest {
         try request(
             "GET",
@@ -283,8 +300,11 @@ public struct OpenVideoAPIClient: Sendable {
             throw APIError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 {
+                onUnauthorized?()
+            }
             let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
-            throw APIError.http(status: http.statusCode, message: envelope?.error ?? envelope?.message)
+            throw APIError.http(status: http.statusCode, message: envelope?.displayMessage)
         }
         return (data, http)
     }

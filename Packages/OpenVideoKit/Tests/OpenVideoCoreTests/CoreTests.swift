@@ -98,6 +98,42 @@ final class OfflineMediaTests: XCTestCase {
         )
         XCTAssertNil(missing.playableLocalURL)
     }
+
+    func testOfflineCompatibilityDetectsUnsupportedContainer() {
+        let supported = OfflineMedia(id: "1", name: "Song.M4A", kind: .audio)
+        let unsupported = OfflineMedia(id: "2", name: "Song.flac", kind: .audio)
+        XCTAssertTrue(supported.supportsOfflinePlayback)
+        XCTAssertFalse(unsupported.supportsOfflinePlayback)
+        XCTAssertEqual(supported.fileExtension, "m4a")
+    }
+}
+
+final class MediaCompatibilityTests: XCTestCase {
+    func testImageItemsAreSeparatedFromPlayableMedia() {
+        let listing = DirectoryListing(
+            path: "/Photos",
+            parentPath: "/",
+            items: [
+                MediaItem(id: "1", name: "Clip.mp4", path: "/Clip.mp4", kind: .video),
+                MediaItem(id: "2", name: "Poster.jpg", path: "/Poster.jpg", kind: .image)
+            ]
+        )
+        XCTAssertEqual(listing.imageItems.map(\.name), ["Poster.jpg"])
+        XCTAssertEqual(listing.items.count, 2)
+    }
+
+    func testOfflinePlaybackCompatibilityUsesContainers() {
+        let mp4 = MediaItem(id: "1", name: "Movie.MP4", path: "/Movie.MP4", kind: .video)
+        let mkv = MediaItem(id: "2", name: "Movie.mkv", path: "/Movie.mkv", kind: .video)
+        let flac = MediaItem(id: "3", name: "Song.flac", path: "/Song.flac", kind: .audio)
+        let image = MediaItem(id: "4", name: "Photo.jpg", path: "/Photo.jpg", kind: .image)
+
+        XCTAssertTrue(mp4.supportsOfflinePlayback)
+        XCTAssertFalse(mkv.supportsOfflinePlayback)
+        XCTAssertFalse(flac.supportsOfflinePlayback)
+        XCTAssertFalse(image.supportsOfflinePlayback)
+        XCTAssertEqual(mp4.fileExtension, "mp4")
+    }
 }
 
 final class HistoryEntryTests: XCTestCase {
