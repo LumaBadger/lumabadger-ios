@@ -1,0 +1,52 @@
+import Foundation
+import OpenVideoCore
+
+public enum StreamingQuality: String, CaseIterable, Identifiable, Sendable {
+    case original
+    case p1080
+    case p720
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .original: return "Original"
+        case .p1080: return "1080p"
+        case .p720: return "720p"
+        }
+    }
+
+    public var serverValue: String? {
+        switch self {
+        case .original: return nil
+        case .p1080: return "1080p"
+        case .p720: return "720p"
+        }
+    }
+}
+
+public enum ServerAddress {
+    /// Builds a base URL from the manual-entry fields. Accepts raw hosts,
+    /// MagicDNS names, IP addresses, and full URLs pasted by the user.
+    public static func makeURL(host: String, port: Int?, secure: Bool) -> URL? {
+        var value = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        if !value.contains("://") {
+            value = (secure ? "https://" : "http://") + value
+        }
+        guard var components = URLComponents(string: value), components.host != nil else {
+            return nil
+        }
+        if components.port == nil, let port, (1...65535).contains(port) {
+            components.port = port
+        }
+        components.query = nil
+        components.fragment = nil
+        components.path = ""
+        return components.url
+    }
+
+    public static func suggestedPort(for scheme: String) -> Int {
+        scheme == "https" ? 443 : 8080
+    }
+}

@@ -1,0 +1,53 @@
+import Foundation
+import GRDB
+
+/// Owns the application's SQLite database and schema migrations.
+public final class AppDatabase: Sendable {
+    public let writer: DatabaseQueue
+
+    public init(_ writer: DatabaseQueue) throws {
+        self.writer = writer
+        try Self.migrator.migrate(writer)
+    }
+
+    /// A database stored in Application Support, which iOS does not purge.
+    public static func makeDefault() throws -> AppDatabase {
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let folder = support.appendingPathComponent("OpenVideo", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let queue = try DatabaseQueue(path: folder.appendingPathComponent("openvideo.sqlite").path)
+        return try AppDatabase(queue)
+    }
+
+    public static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+
+        migrator.registerMigration("v1_create_bookmarks") { db in
+            try db.create(table: "server_bookmarks") { table in
+                table.column("id", .text).primaryKey()
+                table.column("name", .text).notNull()
+                table.column("base_url", .text).notNull()
+                table.column("created_at", .double).notNull()
+                table.column("last_used_at", .double)
+            }
+        }
+
+        migrator.registerMigration("v2_create_watch_progress") { db in
+            try db.create(table: "watch_progress") { table in
+                table.column("server_id", .text).notNull()
+                table.column("media_id", .text).notNull()
+                table.column("position_seconds", .double).notNull()
+                table.column("duration_seconds", .double)
+                table.column("updated_at", .double).notNull()
+                table.primaryKey(["server_id", "media_id"])
+            }
+        }
+
+        return migrator
+    }
+}

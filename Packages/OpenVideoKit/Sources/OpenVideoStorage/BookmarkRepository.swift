@@ -1,0 +1,76 @@
+import Foundation
+import GRDB
+import OpenVideoCore
+
+public struct BookmarkRepository: Sendable {
+    private let database: AppDatabase
+
+    public init(database: AppDatabase) {
+        self.database = database
+    }
+
+    public func all() throws -> [ServerBookmark] {
+        try database.writer.read { db in
+            try BookmarkRecord
+                .fetchAll(db, sql: "SELECT * FROM server_bookmarks ORDER BY name COLLATE NOCASE")
+                .compactMap(\.bookmark)
+        }
+    }
+
+    public func save(_ bookmark: ServerBookmark) throws {
+        try database.writer.write { db in
+            try BookmarkRecord(bookmark: bookmark).save(db)
+        }
+    }
+
+    public func delete(id: UUID) throws {
+        _ = try database.writer.write { db in
+            try BookmarkRecord.deleteOne(db, key: id.uuidString)
+        }
+    }
+
+    public func markUsed(id: UUID, at date: Date = Date()) throws {
+        try database.writer.write { db in
+            guard var record = try BookmarkRecord.fetchOne(db, key: id.uuidString) else { return }
+            record.lastUsedAt = date.timeIntervalSince1970
+            try record.save(db)
+        }
+    }
+}
+
+struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "server_bookmarks"
+
+    var id: String
+    var name: String
+    var baseURL: String
+    var createdAt: Double
+    var lastUsedAt: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case baseURL = "base_url"
+        case createdAt = "created_at"
+        case lastUsedAt = "last_used_at"
+    }
+
+    init(bookmark: ServerBookmark) {
+        id = bookmark.id.uuidString
+        name = bookmark.name
+        baseURL = bookmark.baseURL.absoluteString
+        createdAt = bookmark.createdAt.timeIntervalSince1970
+        lastUsedAt = bookmark.lastUsedAt?.timeIntervalSince1970
+    }
+
+    var bookmark: ServerBookmark? {
+        guard let uuid = UUID(uuidString: id), let url = URL(string: baseURL) else { return nil }
+        return ServerBookmark(
+            id: uuid,
+            name: name,
+            baseURL: url,
+            createdAt: Date(timeIntervalSince1970: createdAt),
+            lastUsedAt: lastUsedAt.map(Date.init(timeIntervalSince1970:))
+        )
+    }
+}

@@ -1,0 +1,112 @@
+import Foundation
+import Network
+import OpenVideoCore
+
+/// Browses the local network for `_openvideo._tcp` Bonjour services.
+public final class BonjourDiscovery: @unchecked Sendable {
+    public static let serviceType = "_openvideo._tcp"
+
+    private let lock = NSLock()
+    private var browser: NWBrowser?
+    private var continuation: AsyncStream<[DiscoveredServer]>.Continuation?
+    private var servers: [String: DiscoveredServer] = [:]
+
+    public init() {}
+
+    /// Starts discovery and returns a stream of sorted server snapshots.
+    /// The snapshot is re-emitted whenever a service appears or disappears.
+    public func discover() -> AsyncStream<[DiscoveredServer]> {
+        stop()
+        return AsyncStream { continuation in
+            self.lock.lock()
+            self.continuation = continuation
+            self.servers = [:]
+            self.lock.unlock()
+
+            continuation.onTermination = { [weak self] _ in
+                self?.stop()
+            }
+            self.startBrowser()
+        }
+    }
+
+    public func stop() {
+        lock.lock()
+        let browser = self.browser
+        let continuation = self.continuation
+        self.browser = nil
+        self.continuation = nil
+        self.servers = [:]
+        lock.unlock()
+
+        browser?.cancel()
+        continuation?.finish()
+    }
+
+    private func startBrowser() {
+        let parameters = NWParameters.tcp
+        parameters.includePeerToPeer = true
+        let browser = NWBrowser(
+            for: .bonjour(type: Self.serviceType, domain: nil),
+            using: parameters
+        )
+
+        browser.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            if case let .failed(error) = state {
+                self.finish(with: error)
+            }
+        }
+
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.update(results: results)
+        }
+
+        lock.lock()
+        self.browser = browser
+        lock.unlock()
+        browser.start(queue: DispatchQueue(label: "org.openvideo.bonjour.browser"))
+    }
+
+    private func finish(with error: NWError) {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        let browser = self.browser
+        self.browser = nil
+        lock.unlock()
+        browser?.cancel()
+        continuation?.finish()
+    }
+
+    private func update(results: Set<NWBrowser.Result>) {
+        var discovered: [DiscoveredServer] = []
+        for result in results {
+            switch result.endpoint {
+            case let .service(name, _, domain, _):
+                discovered.append(DiscoveredServer(serviceName: name, domain: domain))
+            case let .hostPort(host, port):
+                discovered.append(
+                    DiscoveredServer(
+                        serviceName: "\(host)",
+                        domain: "\(port.rawValue)"
+                    )
+                )
+            default:
+                continue
+            }
+        }
+
+        lock.lock()
+        for server in discovered {
+            servers[server.id] = server
+        }
+        let snapshot = servers.values.sorted {
+            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }
+        let continuation = self.continuation
+        lock.unlock()
+
+        continuation?.yield(snapshot)
+    }
+}

@@ -1,0 +1,162 @@
+import Foundation
+import OpenVideoCore
+
+/// REST client for the OpenVideo server. Supports both LAN (HTTP) and remote
+/// (HTTPS) base URLs, including Tailscale MagicDNS names and DDNS hosts.
+public struct OpenVideoAPIClient: Sendable {
+    public let configuration: APIConfiguration
+    private let session: URLSession
+
+    public init(configuration: APIConfiguration, session: URLSession = .shared) {
+        self.configuration = configuration
+        self.session = session
+    }
+
+    public var baseURL: URL { configuration.baseURL }
+
+    // MARK: - Endpoints
+
+    public func serverInfo() async throws -> ServerInfo {
+        try await send(try request("GET", path: "api/v1/server/info"), as: ServerInfo.self)
+    }
+
+    public func pair(pin: String, deviceName: String) async throws -> PairResponse {
+        let body = try makeEncoder().encode(PairRequest(pin: pin, deviceName: deviceName))
+        var request = try request("POST", path: "api/v1/auth/pair", body: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return try await send(request, as: PairResponse.self)
+    }
+
+    public func browse(path: String) async throws -> DirectoryListing {
+        let request = try request(
+            "GET",
+            path: "api/v1/browse",
+            query: [URLQueryItem(name: "path", value: path)]
+        )
+        return try await send(request, as: DirectoryListing.self)
+    }
+
+    public func createPlaybackSession(mediaID: String, quality: String? = nil) async throws -> PlaybackSession {
+        var query: [URLQueryItem] = []
+        if let quality {
+            query.append(URLQueryItem(name: "quality", value: quality))
+        }
+        let body = try makeEncoder().encode(["media_id": mediaID])
+        var request = try request("POST", path: "api/v1/playback/session", query: query, body: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return try await send(request, as: PlaybackSession.self)
+    }
+
+    public func updateHistory(mediaID: String, position: Double, duration: Double) async throws {
+        let body = try makeEncoder().encode(
+            HistoryUpdate(positionSeconds: position, durationSeconds: duration)
+        )
+        let path = "api/v1/history/\(pathEscape(mediaID))"
+        var request = try request("PUT", path: path, body: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        _ = try await sendWithoutContent(request)
+    }
+
+    public func history() async throws -> [HistoryEntry] {
+        let response = try await send(
+            try request("GET", path: "api/v1/history"),
+            as: HistoryResponse.self
+        )
+        return response.items
+    }
+
+    public func thumbnailRequest(mediaID: String, maxDimension: Int = 480) throws -> URLRequest {
+        try request(
+            "GET",
+            path: "api/v1/thumbnails/\(pathEscape(mediaID))",
+            query: [URLQueryItem(name: "size", value: "\(maxDimension)")]
+        )
+    }
+
+    public func downloadRequest(mediaID: String) throws -> URLRequest {
+        try request("GET", path: "api/v1/media/\(pathEscape(mediaID))/download")
+    }
+
+    // MARK: - Request plumbing
+
+    private func pathEscape(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
+    }
+
+    private func makeEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return encoder
+    }
+
+    private func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    private func url(path: String, query: [URLQueryItem]) throws -> URL {
+        guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
+            throw APIError.invalidBaseURL
+        }
+        var basePath = components.path
+        if basePath.hasSuffix("/") {
+            basePath.removeLast()
+        }
+        let suffix = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        components.path = basePath + "/" + suffix
+        components.queryItems = query.isEmpty ? nil : query
+        guard let url = components.url else { throw APIError.invalidBaseURL }
+        return url
+    }
+
+    private func request(
+        _ method: String,
+        path: String,
+        query: [URLQueryItem] = [],
+        body: Data? = nil
+    ) throws -> URLRequest {
+        var request = URLRequest(url: try url(path: path, query: query))
+        request.httpMethod = method
+        request.httpBody = body
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token = configuration.token, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private func send<T: Decodable>(_ request: URLRequest, as type: T.Type) async throws -> T {
+        let (data, _) = try await perform(request)
+        do {
+            return try makeDecoder().decode(T.self, from: data)
+        } catch {
+            throw APIError.decodingFailed(String(describing: error))
+        }
+    }
+
+    @discardableResult
+    private func sendWithoutContent(_ request: URLRequest) async throws -> Data {
+        try await perform(request).0
+    }
+
+    private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
+            throw APIError.http(status: http.statusCode, message: envelope?.error ?? envelope?.message)
+        }
+        return (data, http)
+    }
+}

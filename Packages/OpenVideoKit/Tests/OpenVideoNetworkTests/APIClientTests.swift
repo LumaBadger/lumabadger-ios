@@ -1,0 +1,197 @@
+import Foundation
+import XCTest
+@testable import OpenVideoNetwork
+import OpenVideoCore
+
+final class MockURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+final class APIClientTests: XCTestCase {
+    private func makeClient(token: String? = "secret-token") -> OpenVideoAPIClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        return OpenVideoAPIClient(
+            configuration: APIConfiguration(
+                baseURL: URL(string: "http://127.0.0.1:8080")!,
+                token: token
+            ),
+            session: session
+        )
+    }
+
+    private func response(for request: URLRequest, status: Int = 200, json: String) -> (HTTPURLResponse, Data) {
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: status,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        return (response, Data(json.utf8))
+    }
+
+    func testBrowseBuildsPathAndDecodesListing() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/browse")
+            XCTAssertEqual(
+                URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems,
+                [URLQueryItem(name: "path", value: "/Movies")]
+            )
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
+            return self.response(for: request, json: """
+            {
+              "path": "/Movies",
+              "parent_path": "/",
+              "items": [
+                {
+                  "id": "v1",
+                  "name": "Trip.mp4",
+                  "path": "/Movies/Trip.mp4",
+                  "kind": "video",
+                  "size_bytes": 1048576,
+                  "duration_seconds": 42.5,
+                  "width": 1080,
+                  "height": 1920,
+                  "rotation_degrees": 90,
+                  "mime_type": "video/mp4",
+                  "subtitle_count": 2
+                },
+                {
+                  "id": "f1",
+                  "name": "Home Videos",
+                  "path": "/Movies/Home Videos",
+                  "kind": "folder"
+                }
+              ]
+            }
+            """)
+        }
+
+        let listing = try await makeClient().browse(path: "/Movies")
+        XCTAssertEqual(listing.path, "/Movies")
+        XCTAssertEqual(listing.parentPath, "/")
+        XCTAssertEqual(listing.items.count, 2)
+        XCTAssertEqual(listing.items[0].orientation, .landscape)
+        XCTAssertEqual(listing.items[0].rotationDegrees, 90)
+        XCTAssertEqual(listing.items[1].kind, .folder)
+    }
+
+    func testPairSendsPINAndDecodesToken() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/pair")
+            let body = try XCTUnwrap(request.httpBody)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertEqual(object["pin"], "482913")
+            XCTAssertEqual(object["device_name"], "Test iPhone")
+            return self.response(for: request, json: #"{"client_token":"abc123","server_name":"Living Room","server_id":"srv-1"}"#)
+        }
+
+        let response = try await makeClient(token: nil).pair(pin: "482913", deviceName: "Test iPhone")
+        XCTAssertEqual(response.clientToken, "abc123")
+        XCTAssertEqual(response.serverName, "Living Room")
+    }
+
+    func testUnauthorizedErrorSurfacesServerMessage() async {
+        MockURLProtocol.handler = { request in
+            self.response(for: request, status: 401, json: #"{"error":"Invalid PIN"}"#)
+        }
+
+        do {
+            _ = try await makeClient(token: nil).pair(pin: "000000", deviceName: "Test")
+            XCTFail("Expected pairing to fail")
+        } catch let error as APIError {
+            XCTAssertEqual(error, .http(status: 401, message: "Invalid PIN"))
+        }
+    }
+
+    func testPlaybackSessionDecodesSubtitlesAndResume() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
+            let body = try XCTUnwrap(request.httpBody)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+            XCTAssertEqual(object["media_id"], "v1")
+            return self.response(for: request, json: """
+            {
+              "media_id": "v1",
+              "mode": "hls",
+              "url": "http://127.0.0.1:8080/stream/v1/master.m3u8",
+              "subtitles": [
+                {"id": "en", "label": "English", "language": "en", "url": "http://127.0.0.1:8080/sub/v1.en.vtt"}
+              ],
+              "resume_position_seconds": 120.0,
+              "duration_seconds": 1800.0
+            }
+            """)
+        }
+
+        let session = try await makeClient().createPlaybackSession(mediaID: "v1")
+        XCTAssertEqual(session.mode, .hls)
+        XCTAssertEqual(session.subtitles.count, 1)
+        XCTAssertEqual(session.subtitles[0].language, "en")
+        XCTAssertEqual(session.resumePositionSeconds, 120)
+    }
+
+    func testHistoryUpdateUsesPutAndSnakeCaseBody() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "PUT")
+            XCTAssertEqual(request.url?.path, "/api/v1/history/v1")
+            let body = try XCTUnwrap(request.httpBody)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Double])
+            XCTAssertEqual(object["position_seconds"], 45)
+            XCTAssertEqual(object["duration_seconds"], 600)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+            return (response, Data())
+        }
+
+        try await makeClient().updateHistory(mediaID: "v1", position: 45, duration: 600)
+    }
+
+    func testMalformedJSONThrowsDecodingError() async {
+        MockURLProtocol.handler = { request in
+            self.response(for: request, json: #"{"unexpected":true}"#)
+        }
+        do {
+            _ = try await makeClient().serverInfo()
+            XCTFail("Expected decoding failure")
+        } catch let error as APIError {
+            guard case .decodingFailed = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+
+    func testTransportFailureWrapsURLError() async {
+        MockURLProtocol.handler = { _ in throw URLError(.cannotConnectToHost) }
+        do {
+            _ = try await makeClient().serverInfo()
+            XCTFail("Expected transport failure")
+        } catch let error as APIError {
+            guard case .transport = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+    }
+}
