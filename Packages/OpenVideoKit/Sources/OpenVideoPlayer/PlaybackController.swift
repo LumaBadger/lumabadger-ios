@@ -39,8 +39,9 @@ public final class PlaybackController {
         cues.last { $0.contains(currentTime) }?.text
     }
 
-    private let client: OpenVideoAPIClient
+    private let client: OpenVideoAPIClient?
     private let quality: String?
+    private let localURL: URL?
     private let subtitleLoader = SubtitleLoader()
     private let nowPlaying = NowPlayingController()
     private var session: PlaybackSession?
@@ -53,15 +54,17 @@ public final class PlaybackController {
     public init(
         mediaID: String,
         title: String,
-        client: OpenVideoAPIClient,
+        client: OpenVideoAPIClient? = nil,
         quality: String? = nil,
-        isAudio: Bool = false
+        isAudio: Bool = false,
+        localURL: URL? = nil
     ) {
         self.mediaID = mediaID
         self.title = title
         self.client = client
         self.quality = quality
         self.isAudio = isAudio
+        self.localURL = localURL
         player.allowsExternalPlayback = true
         player.preventsDisplaySleepDuringVideoPlayback = true
         if isAudio {
@@ -75,6 +78,25 @@ public final class PlaybackController {
         guard status == .idle else { return }
         status = .loading
         configureRemoteCommandsIfNeeded()
+
+        if let localURL {
+            let asset = AVURLAsset(url: localURL)
+            player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+            if let loaded = try? await asset.load(.duration) {
+                let seconds = loaded.seconds
+                if seconds.isFinite, seconds > 0 {
+                    duration = seconds
+                }
+            }
+            status = .ready
+            return
+        }
+
+        guard let client else {
+            status = .failed("Not connected to a server.")
+            return
+        }
+
         do {
             let session = try await client.createPlaybackSession(mediaID: mediaID, quality: quality)
             self.session = session
@@ -183,7 +205,7 @@ public final class PlaybackController {
         do {
             let loaded = try await subtitleLoader.cues(
                 for: resolvedURL(track.url),
-                token: client.configuration.token
+                token: client?.configuration.token
             )
             guard selectedSubtitleID == id else { return }
             cues = loaded
@@ -244,10 +266,9 @@ public final class PlaybackController {
     }
 
     private func sendHeartbeat() {
-        guard didStart, duration > 0 else { return }
+        guard didStart, duration > 0, let api = client else { return }
         let position = min(currentTime, duration)
         lastHeartbeatPosition = position
-        let api = client
         let mediaID = mediaID
         Task {
             try? await api.updateHistory(mediaID: mediaID, position: position, duration: duration)
@@ -268,12 +289,12 @@ public final class PlaybackController {
     }
 
     private func resolvedURL(_ url: URL) -> URL {
-        guard url.scheme == nil else { return url }
+        guard url.scheme == nil, let client else { return url }
         return URL(string: url.relativeString, relativeTo: client.baseURL)?.absoluteURL ?? url
     }
 
     private func makeAsset(for url: URL) -> AVURLAsset {
-        guard let token = client.configuration.token, !token.isEmpty else {
+        guard let token = client?.configuration.token, !token.isEmpty else {
             return AVURLAsset(url: url)
         }
         return AVURLAsset(

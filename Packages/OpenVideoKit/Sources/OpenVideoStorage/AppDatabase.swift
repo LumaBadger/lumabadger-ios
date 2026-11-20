@@ -48,6 +48,21 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v3_create_offline_media") { db in
+            try db.create(table: "offline_media") { table in
+                table.column("id", .text).primaryKey()
+                table.column("name", .text).notNull()
+                table.column("kind", .text).notNull()
+                table.column("state", .text).notNull()
+                table.column("local_path", .text)
+                table.column("total_bytes", .integer).notNull().defaults(to: 0)
+                table.column("downloaded_bytes", .integer).notNull().defaults(to: 0)
+                table.column("duration_seconds", .double)
+                table.column("updated_at", .double).notNull()
+                table.column("error_message", .text)
+            }
+        }
+
         return migrator
     }
 }

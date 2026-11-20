@@ -4,8 +4,10 @@ import OpenVideoCore
 import OpenVideoNetwork
 
 public struct FileBrowserView: View {
+    @Environment(AppEnvironment.self) private var app
     @State private var model: BrowseViewModel
     @State private var playingItem: MediaItem?
+    @State private var downloadError: String?
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
 
     private let client: OpenVideoAPIClient
@@ -66,6 +68,9 @@ public struct FileBrowserView: View {
                 Section("Videos") {
                     ForEach(model.videos) { item in
                         mediaRow(item)
+                            .swipeActions(edge: .trailing) {
+                                downloadAction(for: item)
+                            }
                     }
                 }
             }
@@ -74,6 +79,9 @@ public struct FileBrowserView: View {
                 Section("Audio") {
                     ForEach(model.audio) { item in
                         mediaRow(item)
+                            .swipeActions(edge: .trailing) {
+                                downloadAction(for: item)
+                            }
                     }
                 }
             }
@@ -116,6 +124,55 @@ public struct FileBrowserView: View {
                 }
             }
             .id(item.id)
+        }
+        .alert(
+            "Download Failed",
+            isPresented: Binding(
+                get: { downloadError != nil },
+                set: { if !$0 { downloadError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { downloadError = nil }
+        } message: {
+            Text(downloadError ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private func downloadAction(for item: MediaItem) -> some View {
+        let downloaded = app.downloads?.record(for: item.id)?.state == .completed
+        Button {
+            startDownload(item)
+        } label: {
+            Label(
+                downloaded ? "Downloaded" : "Download",
+                systemImage: downloaded ? "checkmark.circle" : "arrow.down.circle"
+            )
+        }
+        .tint(.blue)
+        .disabled(downloaded || !item.isPlayable)
+    }
+
+    private func startDownload(_ item: MediaItem) {
+        guard let manager = app.downloads else {
+            downloadError = "Offline storage is unavailable on this device."
+            return
+        }
+        if let existing = manager.record(for: item.id) {
+            downloadError = existing.state == .completed
+                ? "\(item.name) is already downloaded."
+                : "\(item.name) is already queued for download."
+            return
+        }
+        guard let client = app.client else {
+            downloadError = "Connect to your server before downloading media."
+            return
+        }
+        do {
+            let request = try client.downloadRequest(mediaID: item.id)
+            manager.enqueue(request, item: item)
+        } catch {
+            downloadError = error.localizedDescription
         }
     }
 

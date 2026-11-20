@@ -14,13 +14,20 @@ public struct VideoPlayerView: View {
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
 
-    public init(mediaID: String, title: String, client: OpenVideoAPIClient, quality: String? = nil) {
+    public init(
+        mediaID: String,
+        title: String,
+        client: OpenVideoAPIClient? = nil,
+        quality: String? = nil,
+        localURL: URL? = nil
+    ) {
         _controller = State(
             initialValue: PlaybackController(
                 mediaID: mediaID,
                 title: title,
                 client: client,
-                quality: quality
+                quality: quality,
+                localURL: localURL
             )
         )
     }

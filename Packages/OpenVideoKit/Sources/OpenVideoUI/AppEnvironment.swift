@@ -48,6 +48,7 @@ public final class AppEnvironment {
     public private(set) var connectionState: ConnectionState = .disconnected
     public private(set) var activeServer: ServerBookmark?
     public private(set) var client: OpenVideoAPIClient?
+    public private(set) var downloads: DownloadManager?
     public private(set) var isDiscovering = false
     public var banner: String?
 
@@ -66,6 +67,11 @@ public final class AppEnvironment {
         deviceName: String = AppEnvironment.defaultDeviceName
     ) {
         self.repository = database.map(BookmarkRepository.init(database:))
+        if let database {
+            self.downloads = DownloadManager(database: database)
+        } else {
+            self.downloads = nil
+        }
         self.tokenStore = tokenStore
         self.discovery = discovery
         self.deviceName = deviceName

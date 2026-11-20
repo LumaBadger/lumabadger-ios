@@ -1,17 +1,241 @@
 #if canImport(UIKit)
 import SwiftUI
+import OpenVideoCore
+import OpenVideoNetwork
 
 public struct DownloadsTabView: View {
+    @Environment(AppEnvironment.self) private var app
+    @State private var playingItem: OfflineMedia?
+    @State private var pendingDelete: OfflineMedia?
+
     public init() {}
+
+    private var manager: DownloadManager? { app.downloads }
+
+    private var items: [OfflineMedia] { manager?.items ?? [] }
 
     public var body: some View {
         NavigationStack {
-            EmptyStateView(
-                title: "No Downloads",
-                message: "Media saved for offline playback will live here.",
-                systemImage: "arrow.down.circle"
-            )
+            Group {
+                if manager == nil {
+                    EmptyStateView(
+                        title: "Downloads Unavailable",
+                        message: "Local storage could not be opened on this device.",
+                        systemImage: "externaldrive.badge.exclamationmark"
+                    )
+                } else if items.isEmpty {
+                    EmptyStateView(
+                        title: "No Downloads",
+                        message: "Use the download button on a media item to save it for offline playback.",
+                        systemImage: "arrow.down.circle"
+                    )
+                } else {
+                    List {
+                        Section {
+                            storageSummary
+                        }
+
+                        Section("Offline Media") {
+                            ForEach(items) { item in
+                                row(for: item)
+                                    .swipeActions(edge: .trailing) {
+                                        Button(role: .destructive) {
+                                            pendingDelete = item
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                }
+            }
             .navigationTitle("Downloads")
+            .task {
+                manager?.refresh()
+            }
+            .refreshable {
+                manager?.refresh()
+            }
+            .confirmationDialog(
+                "Delete Download?",
+                isPresented: Binding(
+                    get: { pendingDelete != nil },
+                    set: { if !$0 { pendingDelete = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: pendingDelete
+            ) { item in
+                Button("Delete \(item.name)", role: .destructive) {
+                    manager?.delete(id: item.id)
+                    pendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+            } message: { item in
+                Text("The downloaded file will be removed from this device.")
+            }
+        }
+        .sheet(item: $playingItem) { item in
+            if let url = item.localURL {
+                Group {
+                    if item.kind == .audio {
+                        AudioPlayerView(
+                            mediaID: item.id,
+                            title: item.name,
+                            client: app.client,
+                            localURL: url
+                        )
+                    } else {
+                        VideoPlayerView(
+                            mediaID: item.id,
+                            title: item.name,
+                            client: app.client,
+                            localURL: url
+                        )
+                    }
+                }
+                .id(item.id)
+            }
+        }
+    }
+
+    private var storageSummary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Offline Storage", systemImage: "internaldrive")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(MediaFormatting.bytes(manager?.storageBytes ?? 0))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            ProgressView(
+                value: Double(manager?.storageBytes ?? 0),
+                total: Double(max((manager?.storageBytes ?? 0) + (manager?.availableBytes ?? 0), 1))
+            )
+            .tint(.accentColor)
+
+            Text("\(MediaFormatting.bytes(manager?.availableBytes ?? 0)) available on this device")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func row(for item: OfflineMedia) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: icon(for: item))
+                    .font(.title3)
+                    .foregroundStyle(.tint)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name)
+                        .font(.body)
+                        .lineLimit(2)
+
+                    HStack(spacing: 8) {
+                        Text(statusText(for: item))
+                        if item.state.canPlay {
+                            Text(MediaFormatting.bytes(item.totalBytes))
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 0)
+
+                controls(for: item)
+            }
+
+            if item.state.isActive {
+                ProgressView(value: item.progress)
+                    .tint(.accentColor)
+            }
+
+            if let message = item.errorMessage, item.state == .failed {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func icon(for item: OfflineMedia) -> String {
+        switch item.state {
+        case .completed:
+            return item.kind == .audio ? "waveform.circle.fill" : "play.rectangle.fill"
+        case .failed:
+            return "exclamationmark.triangle.fill"
+        case .paused:
+            return "pause.circle.fill"
+        default:
+            return "arrow.down.circle.fill"
+        }
+    }
+
+    private func statusText(for item: OfflineMedia) -> String {
+        switch item.state {
+        case .pending:
+            return "Waiting…"
+        case .downloading:
+            return "Downloading \(Int(item.progress * 100))%"
+        case .paused:
+            return "Paused"
+        case .completed:
+            return "Downloaded"
+        case .failed:
+            return "Failed"
+        }
+    }
+
+    @ViewBuilder
+    private func controls(for item: OfflineMedia) -> some View {
+        switch item.state {
+        case .completed:
+            Button {
+                playingItem = item
+            } label: {
+                Image(systemName: "play.circle.fill")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Play \(item.name) offline")
+        case .downloading, .pending:
+            Button {
+                manager?.pause(id: item.id)
+            } label: {
+                Image(systemName: "pause.circle")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Pause download")
+        case .paused, .failed:
+            Button {
+                resume(item)
+            } label: {
+                Image(systemName: "arrow.clockwise.circle")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .disabled(app.client == nil)
+            .accessibilityLabel("Resume download")
+        }
+    }
+
+    private func resume(_ item: OfflineMedia) {
+        guard let client = app.client else { return }
+        do {
+            let request = try client.downloadRequest(mediaID: item.id)
+            manager?.resume(id: item.id, request: request)
+        } catch {
+            manager?.lastError = error.localizedDescription
         }
     }
 }
