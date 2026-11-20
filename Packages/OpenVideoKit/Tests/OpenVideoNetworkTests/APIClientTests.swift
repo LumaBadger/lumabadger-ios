@@ -204,6 +204,35 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/playback/s1/master.m3u8")
     }
 
+    func testHistoryListingDecodesLiveResponseShape() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/v1/history")
+            return self.response(for: request, json: """
+            {
+              "items": [
+                {
+                  "media_id": "m1",
+                  "name": "Movie",
+                  "kind": "video",
+                  "position_seconds": 42.0,
+                  "duration_seconds": 1800.0,
+                  "updated_at": "2026-11-20T10:00:00Z"
+                }
+              ]
+            }
+            """)
+        }
+
+        let entries = try await makeClient().history()
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries[0].mediaID, "m1")
+        XCTAssertEqual(entries[0].name, "Movie")
+        XCTAssertEqual(entries[0].kind, .video)
+        XCTAssertEqual(entries[0].positionSeconds, 42)
+        XCTAssertEqual(entries[0].durationSeconds, 1800)
+    }
+
     func testThumbnailRequestUsesJPGExtension() throws {
         let request = try makeClient().thumbnailRequest(mediaID: "abc123")
 

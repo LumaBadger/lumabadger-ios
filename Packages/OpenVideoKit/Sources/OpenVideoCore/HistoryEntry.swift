@@ -9,6 +9,16 @@ public struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     public var updatedAt: Date
     public var thumbnailPath: String?
 
+    private enum CodingKeys: String, CodingKey {
+        case mediaID = "mediaId"
+        case name
+        case kind
+        case positionSeconds
+        case durationSeconds
+        case updatedAt
+        case thumbnailPath
+    }
+
     public var id: String { mediaID }
 
     public init(
