@@ -1,6 +1,18 @@
 import Foundation
 import OpenVideoCore
 
+/// The server's playback response. Direct sessions expose `stream_url`, HLS
+/// sessions expose `playlist_url`, and older responses use `url`.
+private struct PlaybackSessionResponse: Decodable {
+    var mode: PlaybackMode
+    var url: URL?
+    var streamUrl: URL?
+    var playlistUrl: URL?
+    var subtitles: [SubtitleTrack]?
+    var resumePositionSeconds: Double?
+    var durationSeconds: Double?
+}
+
 /// REST client for the OpenVideo server. Supports both LAN (HTTP) and remote
 /// (HTTPS) base URLs, including Tailscale MagicDNS names and DDNS hosts.
 public struct OpenVideoAPIClient: Sendable {
@@ -44,7 +56,18 @@ public struct OpenVideoAPIClient: Sendable {
         let body = try makeEncoder().encode(["media_id": mediaID])
         var request = try request("POST", path: "api/v1/playback/session", query: query, body: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        return try await send(request, as: PlaybackSession.self)
+        let response = try await send(request, as: PlaybackSessionResponse.self)
+        guard let url = response.streamUrl ?? response.playlistUrl ?? response.url else {
+            throw APIError.decodingFailed("Playback response did not include a stream URL.")
+        }
+        return PlaybackSession(
+            mediaID: mediaID,
+            mode: response.mode,
+            url: absoluteURL(from: url),
+            subtitles: response.subtitles ?? [],
+            resumePositionSeconds: response.resumePositionSeconds,
+            durationSeconds: response.durationSeconds
+        )
     }
 
     public func updateHistory(mediaID: String, position: Double, duration: Double) async throws {
@@ -93,6 +116,11 @@ public struct OpenVideoAPIClient: Sendable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = .iso8601
         return decoder
+    }
+
+    private func absoluteURL(from url: URL) -> URL {
+        guard url.scheme == nil else { return url }
+        return URL(string: url.relativeString, relativeTo: configuration.baseURL)?.absoluteURL ?? url
     }
 
     private func url(path: String, query: [URLQueryItem]) throws -> URL {

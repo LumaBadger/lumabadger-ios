@@ -173,6 +173,37 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.resumePositionSeconds, 120)
     }
 
+    func testDirectPlaybackSessionDecodesStreamURL() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
+            return self.response(
+                for: request,
+                json: #"{"mode":"direct","stream_url":"/api/v1/media/v1/stream"}"#
+            )
+        }
+
+        let session = try await makeClient().createPlaybackSession(mediaID: "v1")
+        XCTAssertEqual(session.mediaID, "v1")
+        XCTAssertEqual(session.mode, .direct)
+        XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/media/v1/stream")
+        XCTAssertTrue(session.subtitles.isEmpty)
+    }
+
+    func testHLSPlaybackSessionDecodesPlaylistURL() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
+            return self.response(
+                for: request,
+                json: #"{"mode":"hls","session_id":"s1","playlist_url":"/api/v1/playback/s1/master.m3u8","video_encoder":"libx264"}"#
+            )
+        }
+
+        let session = try await makeClient().createPlaybackSession(mediaID: "v1")
+        XCTAssertEqual(session.mode, .hls)
+        XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/playback/s1/master.m3u8")
+    }
+
     func testThumbnailRequestUsesJPGExtension() throws {
         let request = try makeClient().thumbnailRequest(mediaID: "abc123")
 
