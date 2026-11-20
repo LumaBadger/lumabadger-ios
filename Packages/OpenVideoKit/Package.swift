@@ -34,7 +34,7 @@ let package = Package(
         ),
         .target(
             name: "OpenVideoPlayer",
-            dependencies: ["OpenVideoCore"]
+            dependencies: ["OpenVideoCore", "OpenVideoNetwork"]
         ),
         .target(
             name: "OpenVideoUI",
@@ -59,7 +59,7 @@ let package = Package(
         ),
         .testTarget(
             name: "OpenVideoPlayerTests",
-            dependencies: ["OpenVideoPlayer", "OpenVideoCore"]
+            dependencies: ["OpenVideoPlayer", "OpenVideoCore", "OpenVideoNetwork"]
         )
     ]
 )

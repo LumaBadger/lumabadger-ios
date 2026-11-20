@@ -9,11 +9,10 @@ final class ResumePolicyTests: XCTestCase {
 
     func testMidProgressOffersResume() {
         XCTAssertEqual(ResumePolicy.decision(position: 30, duration: 600), .resume(at: 30))
-        XCTAssertEqual(ResumePolicy.decision(position: 540, duration: 600), .resume(at: 540))
+        XCTAssertEqual(ResumePolicy.decision(position: 539.9, duration: 600), .resume(at: 539.9))
     }
 
     func testNinetyPercentIsComplete() {
-        XCTAssertEqual(ResumePolicy.decision(position: 540, duration: 600), .resume(at: 540))
         XCTAssertEqual(ResumePolicy.decision(position: 600 * 0.9, duration: 600), .completed)
         XCTAssertEqual(ResumePolicy.decision(position: 599, duration: 600), .completed)
     }

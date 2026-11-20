@@ -1,0 +1,217 @@
+#if canImport(UIKit)
+import AVFoundation
+import SwiftUI
+import OpenVideoCore
+import OpenVideoNetwork
+import OpenVideoPlayer
+
+public struct VideoPlayerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var controller: PlaybackController
+    @State private var showResumePrompt = false
+    @State private var isScrubbing = false
+    @State private var scrubPosition: Double = 0
+    @State private var controlsVisible = true
+    @State private var hideTask: Task<Void, Never>?
+
+    public init(mediaID: String, title: String, client: OpenVideoAPIClient, quality: String? = nil) {
+        _controller = State(
+            initialValue: PlaybackController(
+                mediaID: mediaID,
+                title: title,
+                client: client,
+                quality: quality
+            )
+        )
+    }
+
+    public var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            VideoSurfaceView(player: controller.player, gravity: controller.gravity)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        controlsVisible.toggle()
+                    }
+                    scheduleAutoHide()
+                }
+
+            if case let .failed(message) = controller.status {
+                VStack(spacing: 12) {
+                    Label("Playback Failed", systemImage: "exclamationmark.triangle.fill")
+                        .font(.headline)
+                    Text(message)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                    Button("Close") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(24)
+            } else if controller.status == .loading {
+                ProgressView("Preparing stream…")
+                    .tint(.white)
+                    .foregroundStyle(.white)
+            }
+
+            if controlsVisible {
+                controls
+                    .transition(.opacity)
+            }
+        }
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .task {
+            await controller.prepare()
+            if controller.suggestedStart != nil {
+                showResumePrompt = true
+            } else if controller.status == .ready {
+                controller.start(from: 0)
+            }
+            scheduleAutoHide()
+        }
+        .onDisappear {
+            hideTask?.cancel()
+            controller.finish()
+        }
+        .confirmationDialog(
+            "Resume Playback?",
+            isPresented: $showResumePrompt,
+            titleVisibility: .visible
+        ) {
+            Button("Resume from \(MediaFormatting.duration(controller.suggestedStart))") {
+                controller.start(from: controller.suggestedStart ?? 0)
+            }
+            Button("Start Over") {
+                controller.start(from: 0)
+            }
+            Button("Cancel", role: .cancel) {
+                dismiss()
+            }
+        } message: {
+            Text(controller.title)
+        }
+    }
+
+    private var controls: some View {
+        VStack {
+            HStack {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel("Close player")
+
+                Spacer()
+
+                Text(controller.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .foregroundStyle(.white)
+
+                Spacer()
+
+                Button {
+                    controller.gravity = controller.gravity == .resizeAspect ? .resizeAspectFill : .resizeAspect
+                } label: {
+                    Image(systemName: controller.gravity == .resizeAspect ? "rectangle.arrowtriangle.2.inward" : "rectangle.arrowtriangle.2.outward")
+                        .font(.headline)
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel(controller.gravity == .resizeAspect ? "Fill screen" : "Fit to screen")
+            }
+            .foregroundStyle(.white)
+
+            Spacer()
+
+            if controller.isBuffering {
+                ProgressView()
+                    .tint(.white)
+            }
+
+            Spacer()
+
+            VStack(spacing: 10) {
+                HStack {
+                    Text(MediaFormatting.duration(isScrubbing ? scrubPosition : controller.currentTime))
+                    Slider(
+                        value: Binding(
+                            get: { isScrubbing ? scrubPosition : controller.currentTime },
+                            set: { scrubPosition = $0 }
+                        ),
+                        in: 0...max(controller.duration, 1),
+                        onEditingChanged: { editing in
+                            if editing {
+                                isScrubbing = true
+                                scrubPosition = controller.currentTime
+                            } else {
+                                controller.seek(to: scrubPosition)
+                                isScrubbing = false
+                                scheduleAutoHide()
+                            }
+                        }
+                    )
+                    .tint(.white)
+                    Text(MediaFormatting.duration(controller.duration))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white)
+
+                HStack(spacing: 36) {
+                    Button {
+                        controller.skip(by: -15)
+                    } label: {
+                        Image(systemName: "gobackward.15")
+                            .font(.title2)
+                    }
+                    .accessibilityLabel("Back 15 seconds")
+
+                    Button {
+                        controller.togglePlayPause()
+                        scheduleAutoHide()
+                    } label: {
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 44))
+                    }
+                    .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
+
+                    Button {
+                        controller.skip(by: 15)
+                    } label: {
+                        Image(systemName: "goforward.15")
+                            .font(.title2)
+                    }
+                    .accessibilityLabel("Forward 15 seconds")
+                }
+                .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .padding(.top, 12)
+            .background(
+                LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
+            )
+        }
+        .padding(.top, 12)
+        .padding(.horizontal, 16)
+    }
+
+    private func scheduleAutoHide() {
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, controller.isPlaying, !isScrubbing else { return }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                controlsVisible = false
+            }
+        }
+    }
+}
+#endif

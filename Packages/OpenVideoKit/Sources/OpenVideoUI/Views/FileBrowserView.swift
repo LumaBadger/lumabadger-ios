@@ -4,14 +4,19 @@ import OpenVideoCore
 import OpenVideoNetwork
 
 public struct FileBrowserView: View {
-    @Environment(AppEnvironment.self) private var app
     @State private var model: BrowseViewModel
+    @State private var playingItem: MediaItem?
+    @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
 
     private let client: OpenVideoAPIClient
 
     public init(client: OpenVideoAPIClient, path: String) {
         self.client = client
         _model = State(initialValue: BrowseViewModel(client: client, path: path))
+    }
+
+    private var quality: StreamingQuality {
+        StreamingQuality(rawValue: qualityRawValue) ?? .original
     }
 
     public var body: some View {
@@ -92,40 +97,59 @@ public struct FileBrowserView: View {
                     .padding(.bottom, 8)
             }
         }
+        .sheet(item: $playingItem) { item in
+            VideoPlayerView(
+                mediaID: item.id,
+                title: item.name,
+                client: client,
+                quality: quality.serverValue
+            )
+            .id(item.id)
+        }
     }
 
     private func mediaRow(_ item: MediaItem) -> some View {
-        HStack(spacing: 12) {
-            MediaThumbnailView(item: item, client: client)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.name)
-                    .font(.body)
-                    .lineLimit(2)
-
-                HStack(spacing: 8) {
-                    if let duration = item.durationSeconds {
-                        Label(MediaFormatting.duration(duration), systemImage: "clock")
-                    }
-                    if let size = item.sizeBytes {
-                        Text(MediaFormatting.bytes(size))
-                    }
-                    if let resolution = resolutionLabel(item) {
-                        Text(resolution)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        Button {
+            if item.isPlayable {
+                playingItem = item
             }
+        } label: {
+            HStack(spacing: 12) {
+                MediaThumbnailView(item: item, client: client)
 
-            Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name)
+                        .font(.body)
+                        .lineLimit(2)
+                        .foregroundStyle(.primary)
 
-            Image(systemName: item.kind == .audio ? "waveform" : "play.circle")
-                .font(.title2)
-                .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        if let duration = item.durationSeconds {
+                            Label(MediaFormatting.duration(duration), systemImage: "clock")
+                        }
+                        if let size = item.sizeBytes {
+                            Text(MediaFormatting.bytes(size))
+                        }
+                        if let resolution = resolutionLabel(item) {
+                            Text(resolution)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: item.kind == .audio ? "waveform" : "play.circle")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .disabled(!item.isPlayable)
+        .accessibilityHint(item.isPlayable ? "Plays \(item.name)" : "")
     }
 
     private func resolutionLabel(_ item: MediaItem) -> String? {
