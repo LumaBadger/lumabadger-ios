@@ -11,9 +11,7 @@ public enum OfflineStorage {
             appropriateFor: nil,
             create: true
         )
-        let folder = support
-            .appendingPathComponent("OpenVideo", isDirectory: true)
-            .appendingPathComponent("Downloads", isDirectory: true)
+        let folder = support.appendingPathComponent("Downloads", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }

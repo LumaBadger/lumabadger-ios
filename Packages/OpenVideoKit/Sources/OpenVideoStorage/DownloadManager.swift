@@ -172,6 +172,10 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    nonisolated public func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        BackgroundSessionEvents.shared.complete()
+    }
+
     nonisolated public func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

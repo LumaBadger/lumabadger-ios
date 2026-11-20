@@ -1,0 +1,147 @@
+#if canImport(UIKit)
+import SwiftUI
+import StoreKit
+
+public struct TipJarView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var store = TipStore()
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 10) {
+                        Image(systemName: "heart.circle.fill")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.pink)
+                            .accessibilityHidden(true)
+
+                        Text("Support OpenVideo")
+                            .font(.title2.weight(.bold))
+
+                        Text("OpenVideo is free and open source. Every feature stays free; a tip is simply a way to say thanks.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 8)
+
+                    if store.state == .loading {
+                        ProgressView("Loading tips…")
+                            .padding()
+                    }
+
+                    if case let .failed(message) = store.state {
+                        VStack(spacing: 8) {
+                            Label(message, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .multilineTextAlignment(.center)
+                            Button("Try Again") {
+                                Task { await store.loadProducts() }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .padding()
+                    }
+
+                    ForEach(TipProduct.allCases) { tip in
+                        tipCard(tip)
+                    }
+
+                    Text("Tips are consumable purchases and do not unlock or change any features.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 4)
+                }
+                .padding(20)
+            }
+            .navigationTitle("Tip Jar")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task {
+                if store.state == .idle {
+                    await store.loadProducts()
+                }
+            }
+            .alert(
+                "Thank You",
+                isPresented: Binding(
+                    get: { store.thankYou != nil },
+                    set: { if !$0 { store.thankYou = nil } }
+                )
+            ) {
+                Button("You're Welcome") { store.thankYou = nil }
+            } message: {
+                Text("Your support keeps OpenVideo free for everyone.")
+            }
+            .alert(
+                "Tip Unavailable",
+                isPresented: Binding(
+                    get: { store.errorMessage != nil },
+                    set: { if !$0 { store.errorMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) { store.errorMessage = nil }
+            } message: {
+                Text(store.errorMessage ?? "")
+            }
+        }
+    }
+
+    private func tipCard(_ tip: TipProduct) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: tip.systemImage)
+                .font(.title2)
+                .foregroundStyle(.pink)
+                .frame(width: 40)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tip.title)
+                    .font(.headline)
+                Text(tip.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            purchaseButton(for: tip)
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func purchaseButton(for tip: TipProduct) -> some View {
+        if let product = store.product(for: tip.id) {
+            Button {
+                Task { await store.purchase(product) }
+            } label: {
+                if store.purchasingID == tip.id {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text(product.displayPrice)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.pink)
+            .disabled(store.purchasingID != nil)
+            .accessibilityLabel("\(tip.title), \(product.displayPrice)")
+        } else {
+            Button("Unavailable") {}
+                .buttonStyle(.bordered)
+                .disabled(true)
+        }
+    }
+}
+#endif

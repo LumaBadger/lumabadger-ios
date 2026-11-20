@@ -59,9 +59,68 @@ final class BookmarkRepositoryTests: XCTestCase {
         _ = try AppDatabase(queue)
         _ = try AppDatabase(queue)
         let tables = try queue.read { db in
-            try db.tableExists("server_bookmarks") && db.tableExists("watch_progress")
+            try db.tableExists("server_bookmarks")
+                && db.tableExists("watch_progress")
+                && db.tableExists("offline_media")
         }
         XCTAssertTrue(tables)
+    }
+}
+
+final class OfflineMediaRepositoryTests: XCTestCase {
+    private func makeDatabase() throws -> AppDatabase {
+        try AppDatabase(try DatabaseQueue())
+    }
+
+    func testProgressAndCompletionLifecycle() throws {
+        let database = try makeDatabase()
+        let repository = OfflineMediaRepository(database: database)
+        let media = OfflineMedia(
+            id: "media-1",
+            name: "Vacation.mp4",
+            kind: .video,
+            state: .downloading,
+            totalBytes: 1_000
+        )
+        try repository.save(media)
+        XCTAssertEqual(try repository.find(id: media.id)?.state, .downloading)
+
+        try repository.updateProgress(id: media.id, downloadedBytes: 400, totalBytes: 1_000)
+        let partial = try XCTUnwrap(repository.find(id: media.id))
+        XCTAssertEqual(partial.progress, 0.4, accuracy: 0.0001)
+
+        try repository.markCompleted(id: media.id, localPath: "/tmp/Vacation.mp4", totalBytes: 1_000)
+        let completed = try XCTUnwrap(repository.find(id: media.id))
+        XCTAssertEqual(completed.state, .completed)
+        XCTAssertEqual(completed.progress, 1)
+        XCTAssertEqual(completed.localURL?.lastPathComponent, "Vacation.mp4")
+    }
+
+    func testPauseFailureAndDelete() throws {
+        let database = try makeDatabase()
+        let repository = OfflineMediaRepository(database: database)
+        let media = OfflineMedia(id: "media-2", name: "Song.m4a", kind: .audio)
+        try repository.save(media)
+
+        try repository.updateState(id: media.id, state: .paused)
+        XCTAssertEqual(try repository.find(id: media.id)?.state, .paused)
+
+        try repository.markFailed(id: media.id, message: "Network lost")
+        let failed = try XCTUnwrap(repository.find(id: media.id))
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertEqual(failed.errorMessage, "Network lost")
+
+        try repository.delete(id: media.id)
+        XCTAssertNil(try repository.find(id: media.id))
+        XCTAssertTrue(try repository.all().isEmpty)
+    }
+
+    func testOfflineMediaProgressWithoutTotalBytes() {
+        let downloading = OfflineMedia(id: "a", name: "A", kind: .video, state: .downloading)
+        XCTAssertEqual(downloading.progress, 0)
+
+        let completed = OfflineMedia(id: "b", name: "B", kind: .video, state: .completed)
+        XCTAssertEqual(completed.progress, 1)
     }
 }
 

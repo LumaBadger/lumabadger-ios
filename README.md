@@ -126,7 +126,7 @@ TabView
 
 ## 8. MVP Implementation Roadmap
 
-- [ ] **Milestone 1: Project Setup, Networking & Server Management**
+- [x] **Milestone 1: Project Setup, Networking & Server Management**
   - Scaffold SwiftUI Xcode project with iOS 17+ deployment target and Swift 6 mode.
   - Implement `OpenVideoAPIClient` supporting both HTTP (LAN/VPN) and HTTPS (remote) base URLs.
   - Implement local discovery listener via `NWBrowser` (`_openvideo._tcp.local`).
@@ -136,12 +136,12 @@ TabView
     - Persist saved server bookmarks (name, base URL, device token) in local SQLite (`GRDB.swift`).
   - Implement 6-digit PIN pairing UI sheet connecting to `POST /api/v1/auth/pair` and store returned client token in iOS Keychain.
 
-- [ ] **Milestone 2: Navigation & Browsing UI**
+- [x] **Milestone 2: Navigation & Browsing UI**
   - Build Server Switcher / Connection Status header.
   - Source directory list and drill-down file browser views.
   - Lazy-loaded asynchronous image views for progressive thumbnail loading.
 
-- [ ] **Milestone 3: AVPlayer Video Engine & Multi-Orientation**
+- [x] **Milestone 3: AVPlayer Video Engine & Multi-Orientation**
   - Integrate custom `VideoPlayerView` using `AVPlayerLayer` wrapped in SwiftUI.
   - Dynamic aspect ratio handling:
     - Portrait video (9:16) with vertical layout.
@@ -150,19 +150,19 @@ TabView
   - Heartbeat progress tracking (`PUT /api/v1/history/{media_id}`) every 15 seconds, on pause, and on dismiss.
   - Resume playback prompt (under 30s = restart; 30s to 90% = prompt resume; >90% = completed).
 
-- [ ] **Milestone 4: Subtitles & Background Audio Player**
+- [x] **Milestone 4: Subtitles & Background Audio Player**
   - In-player audio track and WebVTT subtitle track selector.
   - Dedicated Audio Player view for music and audio files (MP3, M4A, FLAC, WAV).
   - Background audio mode with `AVAudioSession` category `.playback`.
   - Lock Screen and Control Center playback controls via `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter`.
 
-- [ ] **Milestone 5: Offline Downloads**
+- [x] **Milestone 5: Offline Downloads**
   - Background download manager using `URLSessionConfiguration.background(withIdentifier:)`.
   - Download state tracking (pending, downloading, paused, completed) stored in SQLite via GRDB.
   - Dedicated "Downloads" tab displaying local media library and storage usage bar.
   - Local offline video player bypassing server endpoints.
 
-- [ ] **Milestone 6: StoreKit 2 Voluntary Tips & Final Polish**
+- [x] **Milestone 6: StoreKit 2 Voluntary Tips & Final Polish**
   - Voluntary tip jar sheet using StoreKit 2 (`openvideo.tip.coffee` and `openvideo.tip.annual`).
   - End-to-end verification over both local Bonjour and remote Tailscale/HTTPS connections.
   - App Store readiness, app icons, and accessibility labels.

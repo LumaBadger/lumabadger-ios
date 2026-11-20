@@ -6,6 +6,7 @@ public struct SettingsTabView: View {
     @Environment(AppEnvironment.self) private var app
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
     @State private var showingPairing = false
+    @State private var showingTips = false
 
     public init() {}
 
@@ -47,12 +48,21 @@ public struct SettingsTabView: View {
                     }
                 }
 
+                Section("Support") {
+                    Button {
+                        showingTips = true
+                    } label: {
+                        Label("Tip Jar", systemImage: "heart.fill")
+                    }
+                    Text("Tips are voluntary and never unlock features.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("About") {
                     LabeledContent("App", value: "OpenVideo")
                     LabeledContent("Version", value: "1.0")
-                    Text("Free and open source. Tips never unlock features.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    LabeledContent("License", value: "Open Source")
                 }
             }
             .navigationTitle("Settings")
@@ -66,6 +76,9 @@ public struct SettingsTabView: View {
                         )
                     )
                 }
+            }
+            .sheet(isPresented: $showingTips) {
+                TipJarView()
             }
         }
     }
