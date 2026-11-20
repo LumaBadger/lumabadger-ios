@@ -98,9 +98,11 @@ public final class BonjourDiscovery: @unchecked Sendable {
         }
 
         lock.lock()
+        var current: [String: DiscoveredServer] = [:]
         for server in discovered {
-            servers[server.id] = server
+            current[server.id] = server
         }
+        servers = current
         let snapshot = servers.values.sorted {
             $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
         }
