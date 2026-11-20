@@ -59,7 +59,26 @@ public struct OfflineMediaRepository: Sendable {
             record.totalBytes = totalBytes
             record.downloadedBytes = totalBytes
             record.errorMessage = nil
+            record.resumeData = nil
             record.updatedAt = date.timeIntervalSince1970
+            try record.save(db)
+        }
+    }
+
+    public func saveResumeData(id: String, data: Data, at date: Date = Date()) throws {
+        try database.writer.write { db in
+            guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
+            record.resumeData = data
+            record.state = DownloadState.paused.rawValue
+            record.updatedAt = date.timeIntervalSince1970
+            try record.save(db)
+        }
+    }
+
+    public func clearResumeData(id: String) throws {
+        try database.writer.write { db in
+            guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
+            record.resumeData = nil
             try record.save(db)
         }
     }
@@ -94,6 +113,7 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
     var durationSeconds: Double?
     var updatedAt: Double
     var errorMessage: String?
+    var resumeData: Data?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -106,6 +126,7 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
         case durationSeconds = "duration_seconds"
         case updatedAt = "updated_at"
         case errorMessage = "error_message"
+        case resumeData = "resume_data"
     }
 
     init(media: OfflineMedia) {
@@ -119,6 +140,7 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
         durationSeconds = media.durationSeconds
         updatedAt = media.updatedAt.timeIntervalSince1970
         errorMessage = media.errorMessage
+        resumeData = media.resumeData
     }
 
     var media: OfflineMedia? {
@@ -136,7 +158,8 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
             downloadedBytes: downloadedBytes,
             durationSeconds: durationSeconds,
             updatedAt: Date(timeIntervalSince1970: updatedAt),
-            errorMessage: errorMessage
+            errorMessage: errorMessage,
+            resumeData: resumeData
         )
     }
 }

@@ -63,6 +63,18 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v4_add_bookmark_server_id") { db in
+            try db.alter(table: "server_bookmarks") { table in
+                table.add(column: "server_id", .text)
+            }
+        }
+
+        migrator.registerMigration("v5_add_offline_resume_data") { db in
+            try db.alter(table: "offline_media") { table in
+                table.add(column: "resume_data", .blob)
+            }
+        }
+
         return migrator
     }
 }

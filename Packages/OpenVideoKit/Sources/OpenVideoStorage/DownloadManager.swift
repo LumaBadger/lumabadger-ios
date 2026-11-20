@@ -26,6 +26,30 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         configuration.httpMaximumConnectionsPerHost = 2
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         refresh()
+        Task { await reconcileOrphanedDownloads() }
+    }
+
+    /// Background tasks do not survive a reinstall, and the system may drop
+    /// them while the app is terminated. Anything still marked active without
+    /// a live task becomes paused so the user can resume it deliberately.
+    public func reconcileOrphanedDownloads(activeTaskIDs: Set<String>? = nil) async {
+        let ids: Set<String>
+        if let activeTaskIDs {
+            ids = activeTaskIDs
+        } else {
+            ids = await withCheckedContinuation { continuation in
+                session.getAllTasks { tasks in
+                    continuation.resume(
+                        returning: Set(tasks.compactMap(\.taskDescription))
+                    )
+                }
+            }
+        }
+        refresh()
+        for item in items where item.state.isActive && !ids.contains(item.id) {
+            try? repository.updateState(id: item.id, state: .paused)
+        }
+        refresh()
     }
 
     // MARK: - Registry
@@ -67,7 +91,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     public func pause(id: String) {
-        cancelTasks(for: id)
+        cancelTasks(for: id, savingResumeData: true)
         do {
             try repository.updateState(id: id, state: .paused)
         } catch {
@@ -77,20 +101,27 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     public func resume(id: String, request: URLRequest) {
+        let resumeData = (try? repository.find(id: id))?.resumeData
         do {
             try repository.updateState(id: id, state: .downloading)
         } catch {
             lastError = error.localizedDescription
             return
         }
-        let task = session.downloadTask(with: request)
+        let task: URLSessionDownloadTask
+        if let resumeData, !resumeData.isEmpty {
+            task = session.downloadTask(withResumeData: resumeData)
+        } else {
+            task = session.downloadTask(with: request)
+        }
         task.taskDescription = id
         task.resume()
+        try? repository.clearResumeData(id: id)
         refresh()
     }
 
     public func delete(id: String) {
-        cancelTasks(for: id)
+        cancelTasks(for: id, savingResumeData: false)
         if let record = try? repository.find(id: id), let path = record.localPath {
             try? FileManager.default.removeItem(atPath: path)
         }
@@ -102,12 +133,27 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    private func cancelTasks(for id: String) {
-        session.getAllTasks { tasks in
-            for task in tasks where task.taskDescription == id {
-                task.cancel()
+    private func cancelTasks(for id: String, savingResumeData: Bool) {
+        session.getAllTasks { [weak self] tasks in
+            guard let self else { return }
+            for case let task as URLSessionDownloadTask in tasks where task.taskDescription == id {
+                if savingResumeData {
+                    task.cancel { data in
+                        guard let data else { return }
+                        Task { @MainActor in
+                            self.storeResumeData(id: id, data: data)
+                        }
+                    }
+                } else {
+                    task.cancel()
+                }
             }
         }
+    }
+
+    private func storeResumeData(id: String, data: Data) {
+        try? repository.saveResumeData(id: id, data: data)
+        refresh()
     }
 
     private func recomputeStorage() {
@@ -185,6 +231,9 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             return
+        }
+        if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+            try? repository.saveResumeData(id: id, data: data)
         }
         try? repository.markFailed(id: id, message: error.localizedDescription)
         Task { @MainActor [weak self] in

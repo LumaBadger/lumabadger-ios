@@ -42,6 +42,18 @@ final class BookmarkRepositoryTests: XCTestCase {
         XCTAssertEqual(all[0].name, "New")
     }
 
+    func testServerIDRoundTrips() throws {
+        let database = try makeDatabase()
+        let repository = BookmarkRepository(database: database)
+        let bookmark = ServerBookmark(
+            name: "Home",
+            baseURL: URL(string: "http://host:8080")!,
+            serverID: "server-123"
+        )
+        try repository.save(bookmark)
+        XCTAssertEqual(try repository.all().first?.serverID, "server-123")
+    }
+
     func testMarkUsedPersistsTimestamp() throws {
         let database = try makeDatabase()
         let repository = BookmarkRepository(database: database)
@@ -113,6 +125,22 @@ final class OfflineMediaRepositoryTests: XCTestCase {
         try repository.delete(id: media.id)
         XCTAssertNil(try repository.find(id: media.id))
         XCTAssertTrue(try repository.all().isEmpty)
+    }
+
+    func testResumeDataRoundTripsAndClearsOnCompletion() throws {
+        let database = try makeDatabase()
+        let repository = OfflineMediaRepository(database: database)
+        let media = OfflineMedia(id: "media-3", name: "Movie.mp4", kind: .video, state: .downloading)
+        try repository.save(media)
+
+        let resumeData = Data("partial-download".utf8)
+        try repository.saveResumeData(id: media.id, data: resumeData)
+        let paused = try XCTUnwrap(repository.find(id: media.id))
+        XCTAssertEqual(paused.state, .paused)
+        XCTAssertEqual(paused.resumeData, resumeData)
+
+        try repository.markCompleted(id: media.id, localPath: "/tmp/Movie.mp4", totalBytes: 100)
+        XCTAssertNil(try repository.find(id: media.id)?.resumeData)
     }
 
     func testOfflineMediaProgressWithoutTotalBytes() {
