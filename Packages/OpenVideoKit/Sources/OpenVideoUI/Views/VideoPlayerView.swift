@@ -130,6 +130,8 @@ public struct VideoPlayerView: View {
 
                 Spacer()
 
+                audioMenu
+
                 subtitleMenu
 
                 Button {
@@ -216,6 +218,31 @@ public struct VideoPlayerView: View {
         }
         .padding(.top, 12)
         .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private var audioMenu: some View {
+        if controller.audioTracks.count > 1 {
+            Menu {
+                ForEach(controller.audioTracks) { track in
+                    Button {
+                        controller.selectAudioTrack(track.id)
+                    } label: {
+                        if controller.selectedAudioTrackID == track.id {
+                            Label(track.title, systemImage: "checkmark")
+                        } else {
+                            Text(track.title)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "waveform.circle")
+                    .font(.headline)
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .accessibilityLabel("Audio Track")
+        }
     }
 
     @ViewBuilder

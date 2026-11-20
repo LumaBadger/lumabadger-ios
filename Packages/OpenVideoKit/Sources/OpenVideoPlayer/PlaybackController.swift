@@ -31,6 +31,8 @@ public final class PlaybackController {
     public private(set) var selectedSubtitleID: String?
     public private(set) var cues: [SubtitleCue] = []
     public private(set) var subtitleError: String?
+    public private(set) var audioTracks: [MediaAudioTrack] = []
+    public private(set) var selectedAudioTrackID: String?
     public private(set) var suggestedStart: Double?
     public private(set) var hasEnded = false
     public var gravity: AVLayerVideoGravity = .resizeAspect
@@ -44,6 +46,7 @@ public final class PlaybackController {
     private let localURL: URL?
     private let subtitleLoader = SubtitleLoader()
     private let nowPlaying = NowPlayingController()
+    private var audioGroup: AVMediaSelectionGroup?
     private var session: PlaybackSession?
     private var ticker: Task<Void, Never>?
     private var lastHeartbeatPosition: Double = -1
@@ -88,6 +91,7 @@ public final class PlaybackController {
                     duration = seconds
                 }
             }
+            await loadAudioTracks()
             status = .ready
             return
         }
@@ -117,6 +121,7 @@ public final class PlaybackController {
             let asset = makeAsset(for: session.url)
             let item = AVPlayerItem(asset: asset)
             player.replaceCurrentItem(with: item)
+            await loadAudioTracks()
             status = .ready
         } catch {
             status = .failed(error.localizedDescription)
@@ -213,6 +218,46 @@ public final class PlaybackController {
             guard selectedSubtitleID == id else { return }
             cues = []
             subtitleError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Audio Tracks
+
+    public func selectAudioTrack(_ id: String?) {
+        guard let group = audioGroup, let item = player.currentItem else { return }
+
+        if let id,
+           let index = audioTracks.firstIndex(where: { $0.id == id }),
+           group.options.indices.contains(index) {
+            item.select(group.options[index], in: group)
+            selectedAudioTrackID = id
+        } else if let fallback = group.defaultOption {
+            item.select(fallback, in: group)
+            selectedAudioTrackID = nil
+        }
+    }
+
+    private func loadAudioTracks() async {
+        guard let item = player.currentItem else { return }
+        do {
+            guard let group = try await item.asset.loadMediaSelectionGroup(for: .audible) else {
+                audioTracks = []
+                return
+            }
+            audioGroup = group
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+            audioTracks = group.options.enumerated().map { index, option in
+                MediaAudioTrack(id: "audio-\(index)", title: option.displayName)
+            }
+            if let selected,
+               let index = group.options.firstIndex(where: { $0.isEqual(selected) }) {
+                selectedAudioTrackID = "audio-\(index)"
+            } else {
+                selectedAudioTrackID = nil
+            }
+        } catch {
+            audioTracks = []
+            selectedAudioTrackID = nil
         }
     }
 
