@@ -42,6 +42,75 @@ final class PlaybackControllerTests: XCTestCase {
     }
 }
 
+final class ResumeStartTests: XCTestCase {
+    @MainActor
+    func testPlayBeforeStartDoesNotResumeWithoutConsent() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            let body: String
+            if url.path.hasSuffix("/playback/session") {
+                body = """
+                {"mode":"hls","playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "duration_seconds":600,"resume_position_seconds":132}
+                """
+            } else if url.path.contains("/media/") {
+                body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
+            } else {
+                body = #"{"items":[]}"#
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(body.utf8))
+        }
+
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        await controller.prepare()
+
+        XCTAssertEqual(controller.status, .ready)
+        XCTAssertEqual(controller.suggestedStart, 132)
+
+        controller.play()
+
+        XCTAssertEqual(controller.currentTime, 0, accuracy: 0.001)
+    }
+}
+
+private final class PlayerMockURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
 final class WebVTTParserTests: XCTestCase {
     private let sample = """
     WEBVTT

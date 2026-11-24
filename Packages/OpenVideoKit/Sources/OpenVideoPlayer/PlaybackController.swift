@@ -55,6 +55,7 @@ public final class PlaybackController {
     private var didStart = false
     private var remoteConfigured = false
     private var wasPlayingBeforeInterruption = false
+    private var startGeneration = 0
 
     public init(
         mediaID: String,
@@ -192,13 +193,21 @@ public final class PlaybackController {
 
     public func start(from seconds: Double = 0) {
         guard status == .ready else { return }
+        startGeneration += 1
+        let generation = startGeneration
         didStart = true
         hasEnded = false
         lastHeartbeatPosition = seconds
         currentTime = seconds
-        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
-        player.play()
         isPlaying = true
+        let target = CMTime(seconds: seconds, preferredTimescale: 600)
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+            guard finished else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.didStart, self.startGeneration == generation else { return }
+                self.player.play()
+            }
+        }
         nowPlaying.activate(
             title: title,
             duration: duration,
@@ -212,7 +221,7 @@ public final class PlaybackController {
     public func play() {
         guard status == .ready else { return }
         if !didStart {
-            start(from: suggestedStart ?? 0)
+            start(from: 0)
             return
         }
         player.play()
@@ -222,6 +231,7 @@ public final class PlaybackController {
     }
 
     public func pause() {
+        startGeneration += 1
         player.pause()
         isPlaying = false
         updateCurrentTime()
