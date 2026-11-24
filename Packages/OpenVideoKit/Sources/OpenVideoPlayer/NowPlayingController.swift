@@ -114,7 +114,7 @@ public final class NowPlayingController {
     }
 
     #if os(iOS)
-    private static func interruptionPhase(from notification: Notification) -> AudioInterruptionPhase? {
+    nonisolated private static func interruptionPhase(from notification: Notification) -> AudioInterruptionPhase? {
         guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: raw) else {
             return nil
@@ -131,7 +131,7 @@ public final class NowPlayingController {
         }
     }
 
-    private static func routeChangeReason(from notification: Notification) -> AudioRouteChangeReason {
+    nonisolated private static func routeChangeReason(from notification: Notification) -> AudioRouteChangeReason {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else {
             return .other
