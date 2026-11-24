@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import SwiftUI
+import UIKit
 import Photos
 import OpenVideoCore
 import OpenVideoNetwork
@@ -10,6 +11,7 @@ public struct ImageViewerView: View {
     @State private var loadedImages: [MediaItem.ID: UIImage] = [:]
     @State private var isSaving = false
     @State private var toast: String?
+    @State private var controlsVisible = true
 
     private let items: [MediaItem]
     private let client: OpenVideoAPIClient
@@ -38,15 +40,20 @@ public struct ImageViewerView: View {
                     ForEach(items) { item in
                         ImagePageView(item: item, client: client) { image in
                             loadedImages[item.id] = image
+                        } onSingleTap: {
+                            toggleControls()
                         }
                         .tag(item.id)
                     }
                 }
-                .tabViewStyle(.page(indexDisplayMode: items.count > 1 ? .always : .never))
+                .tabViewStyle(.page(
+                    indexDisplayMode: controlsVisible && items.count > 1 ? .always : .never
+                ))
                 .indexViewStyle(.page(backgroundDisplayMode: .interactive))
             }
             .navigationTitle(currentItem.name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(controlsVisible ? .visible : .hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -75,6 +82,12 @@ public struct ImageViewerView: View {
                         .transition(.opacity)
                 }
             }
+        }
+    }
+
+    private func toggleControls() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            controlsVisible.toggle()
         }
     }
 
@@ -118,20 +131,22 @@ private struct ImagePageView: View {
     let item: MediaItem
     let client: OpenVideoAPIClient
     let onImageLoaded: (UIImage) -> Void
+    let onSingleTap: () -> Void
 
     var body: some View {
         ZStack {
             Color.black
 
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZoomingImageView(image: image, onSingleTap: onSingleTap)
+                    .ignoresSafeArea()
             } else if isLoading {
                 ProgressView("Loading image…")
                     .tint(.white)
                     .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onSingleTap() }
             } else if let errorMessage {
                 ContentUnavailableView(
                     "Could Not Load Image",
@@ -139,6 +154,9 @@ private struct ImagePageView: View {
                     description: Text(errorMessage)
                 )
                 .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { onSingleTap() }
             }
         }
         .task {
@@ -160,6 +178,129 @@ private struct ImagePageView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+private struct ZoomingImageView: UIViewRepresentable {
+    let image: UIImage
+    let onSingleTap: () -> Void
+
+    func makeUIView(context: Context) -> ZoomingScrollView {
+        let view = ZoomingScrollView()
+        view.onSingleTap = onSingleTap
+        view.display(image)
+        return view
+    }
+
+    func updateUIView(_ view: ZoomingScrollView, context: Context) {
+        view.onSingleTap = onSingleTap
+        if view.displayedImage !== image {
+            view.display(image)
+        }
+    }
+}
+
+@MainActor
+private final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
+    var onSingleTap: (() -> Void)?
+    private(set) var displayedImage: UIImage?
+
+    private let imageView = UIImageView()
+    private var needsInitialZoom = true
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+
+        delegate = self
+        backgroundColor = .black
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        bouncesZoom = true
+        decelerationRate = .fast
+        contentInsetAdjustmentBehavior = .never
+
+        imageView.contentMode = .scaleAspectFit
+        addSubview(imageView)
+
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap))
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        singleTap.require(toFail: doubleTap)
+        addGestureRecognizer(singleTap)
+        addGestureRecognizer(doubleTap)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func display(_ image: UIImage) {
+        displayedImage = image
+        imageView.image = image
+        imageView.frame = CGRect(origin: .zero, size: image.size)
+        contentSize = image.size
+        needsInitialZoom = true
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        guard let image = displayedImage, bounds.width > 0, bounds.height > 0 else { return }
+
+        let fitScale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        minimumZoomScale = fitScale
+        maximumZoomScale = max(fitScale * 5, 1)
+
+        if needsInitialZoom {
+            zoomScale = fitScale
+            needsInitialZoom = false
+        } else if zoomScale < minimumZoomScale {
+            setZoomScale(minimumZoomScale, animated: false)
+        }
+
+        centerImage()
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        imageView
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centerImage()
+    }
+
+    private func centerImage() {
+        let horizontalInset = max((bounds.width - imageView.frame.width) / 2, 0)
+        let verticalInset = max((bounds.height - imageView.frame.height) / 2, 0)
+        contentInset = UIEdgeInsets(
+            top: verticalInset,
+            left: horizontalInset,
+            bottom: verticalInset,
+            right: horizontalInset
+        )
+    }
+
+    @objc private func handleSingleTap() {
+        onSingleTap?()
+    }
+
+    @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+        if zoomScale > minimumZoomScale + 0.01 {
+            setZoomScale(minimumZoomScale, animated: true)
+            return
+        }
+
+        let targetScale = min(maximumZoomScale, minimumZoomScale * 2.5)
+        let point = gesture.location(in: imageView)
+        let size = CGSize(width: bounds.width / targetScale, height: bounds.height / targetScale)
+        let rect = CGRect(
+            x: point.x - size.width / 2,
+            y: point.y - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+        zoom(to: rect, animated: true)
     }
 }
 #endif
