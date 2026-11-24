@@ -30,11 +30,20 @@ public final class NowPlayingController {
 
     public func configureAudioSession() {
         #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [])
-        try? session.setActive(true)
+        Self.audioSessionQueue.async {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .default, options: [])
+            try? session.setActive(true)
+        }
         #endif
     }
+
+    #if os(iOS)
+    private nonisolated static let audioSessionQueue = DispatchQueue(
+        label: "org.openvideo.audio-session",
+        qos: .userInitiated
+    )
+    #endif
 
     public func activate(
         title: String,
