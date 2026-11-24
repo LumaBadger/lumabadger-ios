@@ -147,6 +147,22 @@ final class MediaCompatibilityTests: XCTestCase {
             XCTAssertFalse(item.supportsOfflinePlayback, "\(name) should stay server-transcoded")
         }
     }
+
+    func testGenericFileEntriesAreClassifiedByExtension() {
+        let entries = [
+            SourceDirectoryEntry(id: "1", name: "Movie.WMV", kind: .file),
+            SourceDirectoryEntry(id: "2", name: "Movie.asf", kind: .file),
+            SourceDirectoryEntry(id: "3", name: "Movie.mkv", kind: .file),
+            SourceDirectoryEntry(id: "4", name: "Song.mp3", kind: .file),
+            SourceDirectoryEntry(id: "5", name: "Poster.png", kind: .file)
+        ]
+
+        XCTAssertEqual(entries[0].mediaKind, .video)
+        XCTAssertEqual(entries[1].mediaKind, .video)
+        XCTAssertEqual(entries[2].mediaKind, .video)
+        XCTAssertEqual(entries[3].mediaKind, .audio)
+        XCTAssertEqual(entries[4].mediaKind, .image)
+    }
 }
 
 final class AudioSessionPolicyTests: XCTestCase {
