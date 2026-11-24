@@ -13,10 +13,18 @@ public final class PairedDevicesViewModel {
     public private(set) var revokingDeviceID: String?
     public var errorMessage: String?
 
+    public let currentDeviceID: String?
+
     private let client: OpenVideoAPIClient
 
-    public init(client: OpenVideoAPIClient) {
+    public init(client: OpenVideoAPIClient, currentDeviceID: String? = nil) {
         self.client = client
+        self.currentDeviceID = currentDeviceID
+    }
+
+    public func isCurrentDevice(_ device: PairedDevice) -> Bool {
+        guard let currentDeviceID else { return false }
+        return device.id == currentDeviceID
     }
 
     public func load() async {

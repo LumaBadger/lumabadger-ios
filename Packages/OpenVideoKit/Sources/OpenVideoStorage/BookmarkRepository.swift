@@ -45,6 +45,7 @@ struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
     var name: String
     var baseURL: String
     var serverID: String?
+    var deviceID: String?
     var createdAt: Double
     var lastUsedAt: Double?
 
@@ -53,6 +54,7 @@ struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
         case name
         case baseURL = "base_url"
         case serverID = "server_id"
+        case deviceID = "device_id"
         case createdAt = "created_at"
         case lastUsedAt = "last_used_at"
     }
@@ -62,6 +64,7 @@ struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
         name = bookmark.name
         baseURL = bookmark.baseURL.absoluteString
         serverID = bookmark.serverID
+        deviceID = bookmark.deviceID
         createdAt = bookmark.createdAt.timeIntervalSince1970
         lastUsedAt = bookmark.lastUsedAt?.timeIntervalSince1970
     }
@@ -73,6 +76,7 @@ struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
             name: name,
             baseURL: url,
             serverID: serverID,
+            deviceID: deviceID,
             createdAt: Date(timeIntervalSince1970: createdAt),
             lastUsedAt: lastUsedAt.map(Date.init(timeIntervalSince1970:))
         )

@@ -6,6 +6,7 @@ public struct ServerBookmark: Identifiable, Codable, Hashable, Sendable {
     public var name: String
     public var baseURL: URL
     public var serverID: String?
+    public var deviceID: String?
     public var createdAt: Date
     public var lastUsedAt: Date?
 
@@ -14,6 +15,7 @@ public struct ServerBookmark: Identifiable, Codable, Hashable, Sendable {
         name: String,
         baseURL: URL,
         serverID: String? = nil,
+        deviceID: String? = nil,
         createdAt: Date = Date(),
         lastUsedAt: Date? = nil
     ) {
@@ -21,6 +23,7 @@ public struct ServerBookmark: Identifiable, Codable, Hashable, Sendable {
         self.name = name
         self.baseURL = baseURL
         self.serverID = serverID
+        self.deviceID = deviceID
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
     }

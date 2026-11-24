@@ -5,6 +5,7 @@ import OpenVideoCore
 public struct SettingsTabView: View {
     @Environment(AppEnvironment.self) private var app
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
+    @AppStorage(AppEnvironment.deviceNamePreferenceKey) private var deviceName = ""
     @State private var showingPairing = false
     @State private var showingTips = false
     @State private var showingClearCache = false
@@ -20,6 +21,16 @@ public struct SettingsTabView: View {
     public var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    TextField("Device Name", text: $deviceName)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("This Device")
+                } footer: {
+                    Text("Shared with servers when pairing. Re-pair to update how this device appears in Paired Devices.")
+                }
+
                 Section("Connection") {
                     if let server = app.activeServer {
                         LabeledContent("Server", value: server.name)
@@ -55,7 +66,14 @@ public struct SettingsTabView: View {
                                 ForEach(pairedDevices.devices) { device in
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(device.deviceName)
+                                            HStack(spacing: 6) {
+                                                Text(device.deviceName)
+                                                if pairedDevices.isCurrentDevice(device) {
+                                                    Text("This Device")
+                                                        .font(.caption2.weight(.semibold))
+                                                        .foregroundStyle(.tint)
+                                                }
+                                            }
                                             Text("Last seen \(device.lastSeenAt.formatted(date: .abbreviated, time: .shortened))")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
@@ -63,7 +81,7 @@ public struct SettingsTabView: View {
                                         Spacer()
                                         if pairedDevices.revokingDeviceID == device.id {
                                             ProgressView()
-                                        } else {
+                                        } else if !pairedDevices.isCurrentDevice(device) {
                                             Button("Revoke", role: .destructive) {
                                                 Task { await pairedDevices.revoke(device) }
                                             }
@@ -193,6 +211,9 @@ public struct SettingsTabView: View {
             }
             .navigationTitle("Settings")
             .task {
+                if deviceName.isEmpty {
+                    deviceName = app.deviceName
+                }
                 await cache.refresh()
             }
             .task(id: app.activeServer?.id) {
@@ -200,7 +221,10 @@ public struct SettingsTabView: View {
                     pairedDevices = nil
                     return
                 }
-                let model = PairedDevicesViewModel(client: client)
+                let model = PairedDevicesViewModel(
+                    client: client,
+                    currentDeviceID: app.activeServer?.deviceID
+                )
                 pairedDevices = model
                 await model.load()
             }

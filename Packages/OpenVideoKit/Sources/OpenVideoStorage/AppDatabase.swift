@@ -75,6 +75,12 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v6_add_bookmark_device_id") { db in
+            try db.alter(table: "server_bookmarks") { table in
+                table.add(column: "device_id", .text)
+            }
+        }
+
         return migrator
     }
 }

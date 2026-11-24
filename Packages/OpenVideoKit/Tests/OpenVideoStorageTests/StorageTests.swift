@@ -54,6 +54,18 @@ final class BookmarkRepositoryTests: XCTestCase {
         XCTAssertEqual(try repository.all().first?.serverID, "server-123")
     }
 
+    func testDeviceIDRoundTrips() throws {
+        let database = try makeDatabase()
+        let repository = BookmarkRepository(database: database)
+        let bookmark = ServerBookmark(
+            name: "Home",
+            baseURL: URL(string: "http://host:8080")!,
+            deviceID: "device-123"
+        )
+        try repository.save(bookmark)
+        XCTAssertEqual(try repository.all().first?.deviceID, "device-123")
+    }
+
     func testMarkUsedPersistsTimestamp() throws {
         let database = try makeDatabase()
         let repository = BookmarkRepository(database: database)

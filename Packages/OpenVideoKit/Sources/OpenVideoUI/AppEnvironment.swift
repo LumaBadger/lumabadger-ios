@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 import OpenVideoCore
 import OpenVideoNetwork
 import OpenVideoStorage
@@ -55,9 +58,8 @@ public final class AppEnvironment {
     public private(set) var historyRevision = 0
     public var banner: String?
 
-    public let deviceName: String
-
     private let repository: BookmarkRepository?
+    private let deviceNameOverride: String?
     private let tokenStore: any TokenStore
     private let discovery: BonjourDiscovery
     private let resolver = BonjourResolver()
@@ -67,7 +69,7 @@ public final class AppEnvironment {
         database: AppDatabase? = try? AppDatabase.makeDefault(),
         tokenStore: any TokenStore = KeychainTokenStore(),
         discovery: BonjourDiscovery = BonjourDiscovery(),
-        deviceName: String = AppEnvironment.defaultDeviceName
+        deviceName: String? = nil
     ) {
         self.repository = database.map(BookmarkRepository.init(database:))
         if let database {
@@ -77,15 +79,35 @@ public final class AppEnvironment {
         }
         self.tokenStore = tokenStore
         self.discovery = discovery
-        self.deviceName = deviceName
+        self.deviceNameOverride = deviceName
     }
 
     public static var defaultDeviceName: String {
-        #if os(iOS)
-        return "OpenVideo on iPhone"
+        #if canImport(UIKit)
+        let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = UIDevice.current.localizedModel
+        if !name.isEmpty, name != UIDevice.current.model, name != model {
+            return name
+        }
+        return model.isEmpty ? "OpenVideo" : model
         #else
         return "OpenVideo for Mac"
         #endif
+    }
+
+    public static let deviceNamePreferenceKey = "openvideo.deviceName"
+
+    /// The name this device reports to servers when pairing. Uses the stored
+    /// custom name when present, otherwise the system device name.
+    public var deviceName: String {
+        if let deviceNameOverride { return deviceNameOverride }
+        if let stored = UserDefaults.standard
+            .string(forKey: Self.deviceNamePreferenceKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !stored.isEmpty {
+            return stored
+        }
+        return Self.defaultDeviceName
     }
 
     public var isConnected: Bool {
@@ -294,6 +316,7 @@ public final class AppEnvironment {
         bookmark.name = resolvedName
         bookmark.baseURL = baseURL
         bookmark.serverID = response.serverID ?? bookmark.serverID
+        bookmark.deviceID = response.deviceID ?? bookmark.deviceID
         bookmark.lastUsedAt = Date()
 
         try tokenStore.saveToken(response.clientToken, for: bookmark.id)
@@ -318,6 +341,7 @@ public final class AppEnvironment {
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
         var updated = bookmark
         updated.serverID = response.serverID ?? bookmark.serverID
+        updated.deviceID = response.deviceID ?? bookmark.deviceID
         updated.lastUsedAt = Date()
         try tokenStore.saveToken(response.clientToken, for: updated.id)
         try repository?.save(updated)
