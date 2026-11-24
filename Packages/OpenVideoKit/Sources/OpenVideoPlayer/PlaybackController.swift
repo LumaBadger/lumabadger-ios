@@ -54,6 +54,7 @@ public final class PlaybackController {
     private var lastNowPlayingUpdate: Double = -100
     private var didStart = false
     private var remoteConfigured = false
+    private var wasPlayingBeforeInterruption = false
 
     public init(
         mediaID: String,
@@ -406,6 +407,35 @@ public final class PlaybackController {
         nowPlaying.onSkipForward = { [weak self] in self?.skip(by: 15) }
         nowPlaying.onSkipBackward = { [weak self] in self?.skip(by: -15) }
         nowPlaying.onSeek = { [weak self] position in self?.seek(to: position) }
+        nowPlaying.onInterruption = { [weak self] phase in self?.handleAudioInterruption(phase) }
+        nowPlaying.onRouteChange = { [weak self] reason in self?.handleAudioRouteChange(reason) }
+    }
+
+    private func handleAudioInterruption(_ phase: AudioInterruptionPhase) {
+        switch phase {
+        case .began:
+            guard AudioSessionPolicy.response(to: phase, wasPlaying: isPlaying) == .pause else {
+                return
+            }
+            wasPlayingBeforeInterruption = true
+            pause()
+        case let .ended(shouldResume):
+            let response = AudioSessionPolicy.response(
+                to: .ended(shouldResume: shouldResume),
+                wasPlaying: wasPlayingBeforeInterruption
+            )
+            wasPlayingBeforeInterruption = false
+            guard response == .resume, status == .ready else { return }
+            nowPlaying.configureAudioSession()
+            play()
+        }
+    }
+
+    private func handleAudioRouteChange(_ reason: AudioRouteChangeReason) {
+        guard AudioSessionPolicy.response(to: reason, wasPlaying: isPlaying) == .pause else {
+            return
+        }
+        pause()
     }
 
     private func resolvedURL(_ url: URL) -> URL {

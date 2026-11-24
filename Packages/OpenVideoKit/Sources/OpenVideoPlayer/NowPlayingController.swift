@@ -1,6 +1,7 @@
 import Foundation
 import MediaPlayer
 import AVFoundation
+import OpenVideoCore
 
 #if os(iOS)
 import UIKit
@@ -16,11 +17,14 @@ public final class NowPlayingController {
     public var onSkipForward: (@MainActor () -> Void)?
     public var onSkipBackward: (@MainActor () -> Void)?
     public var onSeek: (@MainActor (Double) -> Void)?
+    public var onInterruption: (@MainActor (AudioInterruptionPhase) -> Void)?
+    public var onRouteChange: (@MainActor (AudioRouteChangeReason) -> Void)?
 
     private let commandCenter = MPRemoteCommandCenter.shared()
     private let infoCenter = MPNowPlayingInfoCenter.default()
     private var configured = false
     private var isAudio = false
+    private var observers: [NSObjectProtocol] = []
 
     public init() {}
 
@@ -55,6 +59,7 @@ public final class NowPlayingController {
             info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.video.rawValue
         }
         infoCenter.nowPlayingInfo = info
+        startObservingAudioSession()
     }
 
     public func update(position: Double, duration: Double, isPlaying: Bool) {
@@ -66,9 +71,81 @@ public final class NowPlayingController {
     }
 
     public func deactivate() {
+        stopObservingAudioSession()
         infoCenter.nowPlayingInfo = nil
         infoCenter.playbackState = .stopped
     }
+
+    private func startObservingAudioSession() {
+        #if os(iOS)
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
+        observers.append(
+            center.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: session,
+                queue: .main
+            ) { [weak self] notification in
+                guard let phase = Self.interruptionPhase(from: notification) else { return }
+                Task { @MainActor in self?.onInterruption?(phase) }
+            }
+        )
+        observers.append(
+            center.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: session,
+                queue: .main
+            ) { [weak self] notification in
+                let reason = Self.routeChangeReason(from: notification)
+                Task { @MainActor in self?.onRouteChange?(reason) }
+            }
+        )
+        #endif
+    }
+
+    private func stopObservingAudioSession() {
+        #if os(iOS)
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers.removeAll()
+        #endif
+    }
+
+    #if os(iOS)
+    private static func interruptionPhase(from notification: Notification) -> AudioInterruptionPhase? {
+        guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else {
+            return nil
+        }
+        switch type {
+        case .began:
+            return .began
+        case .ended:
+            let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+            return .ended(shouldResume: options.contains(.shouldResume))
+        @unknown default:
+            return nil
+        }
+    }
+
+    private static func routeChangeReason(from notification: Notification) -> AudioRouteChangeReason {
+        guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else {
+            return .other
+        }
+        switch reason {
+        case .oldDeviceUnavailable:
+            return .oldDeviceUnavailable
+        case .newDeviceAvailable:
+            return .newDeviceAvailable
+        default:
+            return .other
+        }
+    }
+    #endif
 
     private func configureCommandsIfNeeded() {
         guard !configured else { return }
