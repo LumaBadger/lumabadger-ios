@@ -33,6 +33,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>OpenVideo discovers and streams from media servers on your local network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>OpenVideo saves images you choose to your photo library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
