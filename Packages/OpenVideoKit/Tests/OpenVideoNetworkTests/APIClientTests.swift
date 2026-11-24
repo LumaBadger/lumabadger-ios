@@ -215,6 +215,48 @@ final class APIClientTests: XCTestCase {
         XCTAssertFalse(info.supports(.imageBrowsing))
     }
 
+    func testServerInfoDecodesAudioCapabilities() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/server/info")
+            return self.response(for: request, json: """
+            {
+              "name": "Living Room",
+              "capability_version": 3,
+              "capabilities": ["audio_artwork", "audio_playback", "direct_play", "audio_direct_play"],
+              "audio_capabilities": {
+                "containers": ["aac", "adts", "aif", "aiff", "caf", "m4a", "mp3", "wav"],
+                "codecs": [
+                  "aac", "alac", "mp3",
+                  "pcm_s16be", "pcm_s24be", "pcm_s32be", "pcm_f32be",
+                  "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le"
+                ]
+              }
+            }
+            """)
+        }
+
+        let info = try await makeClient().serverInfo()
+        XCTAssertEqual(info.capabilityVersion, 3)
+        XCTAssertEqual(info.audioCapabilities?.containers.contains("caf"), true)
+        XCTAssertTrue(info.supportsAudio(container: "m4a", codec: "alac"))
+        XCTAssertTrue(info.supportsAudio(container: "aif"))
+        XCTAssertTrue(info.supportsAudio(container: "aiff"))
+        XCTAssertTrue(info.supportsAudio(container: "adts", codec: "aac"))
+        XCTAssertFalse(info.supportsAudio(container: "flac"))
+    }
+
+    func testAudioCapabilitiesMatchContainerAliasesAndPCMWildcard() {
+        let aliases = AudioCapabilities(containers: ["adts", "aif"], codecs: [])
+        XCTAssertTrue(aliases.supportsContainer("aac"))
+        XCTAssertTrue(aliases.supportsContainer("aiff"))
+        XCTAssertFalse(aliases.supportsContainer("m4a"))
+
+        let pcm = AudioCapabilities(containers: [], codecs: ["pcm"])
+        XCTAssertTrue(pcm.supportsCodec("pcm_s16be"))
+        XCTAssertTrue(pcm.supportsCodec("pcm_f32be"))
+        XCTAssertFalse(pcm.supportsCodec("aac"))
+    }
+
     func testSourcesAndOpaqueDirectoryBrowsing() async throws {
         var requested: [String] = []
         MockURLProtocol.handler = { request in
@@ -324,7 +366,18 @@ final class APIClientTests: XCTestCase {
             let capabilities = try XCTUnwrap(object["client_capabilities"] as? [String: [String]])
             XCTAssertTrue(capabilities["video_codecs"]?.contains("h264") == true)
             XCTAssertTrue(capabilities["audio_codecs"]?.contains("aac") == true)
+            XCTAssertTrue(capabilities["audio_codecs"]?.contains("alac") == true)
+            XCTAssertTrue(capabilities["audio_codecs"]?.contains("mp3") == true)
+            XCTAssertTrue(capabilities["audio_codecs"]?.contains("pcm") == true)
             XCTAssertTrue(capabilities["containers"]?.contains("mp4") == true)
+            XCTAssertTrue(capabilities["containers"]?.contains("caf") == true)
+            XCTAssertTrue(capabilities["containers"]?.contains("aiff") == true)
+            XCTAssertTrue(capabilities["containers"]?.contains("aif") == true)
+            XCTAssertTrue(capabilities["containers"]?.contains("aac") == true)
+            XCTAssertTrue(capabilities["containers"]?.contains("adts") == true)
+            XCTAssertFalse(capabilities["containers"]?.contains("flac") == true)
+            XCTAssertFalse(capabilities["audio_codecs"]?.contains("flac") == true)
+            XCTAssertFalse(capabilities["audio_codecs"]?.contains("opus") == true)
             return self.response(for: request, json: """
             {
               "media_id": "v1",
@@ -377,6 +430,24 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.sessionID, "s1")
         XCTAssertEqual(session.videoEncoder, "libx264")
         XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/playback/s1/master.m3u8")
+    }
+
+    func testAudioOnlyHLSFallbackSessionDecodes() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
+            return self.response(
+                for: request,
+                json: #"{"mode":"hls","audio_only":true,"session_id":"a1","playlist_url":"/api/v1/playback/a1/master.m3u8"}"#
+            )
+        }
+
+        let session = try await makeClient().createPlaybackSession(mediaID: "audio-1")
+        XCTAssertEqual(session.mode, .hls)
+        XCTAssertEqual(session.sessionID, "a1")
+        XCTAssertEqual(
+            session.url.absoluteString,
+            "http://127.0.0.1:8080/api/v1/playback/a1/master.m3u8"
+        )
     }
 
     func testMediaDetailsDecodesProbeStreams() async throws {

@@ -134,6 +134,57 @@ final class MediaCompatibilityTests: XCTestCase {
         XCTAssertFalse(image.supportsOfflinePlayback)
         XCTAssertEqual(mp4.fileExtension, "mp4")
     }
+
+    func testNativeAudioContainersSupportOfflinePlayback() {
+        let native = ["Song.m4a", "Song.aac", "Song.adts", "Song.mp3", "Song.wav", "Song.aiff", "Song.aif", "Song.caf"]
+        for name in native {
+            let item = MediaItem(id: name, name: name, path: "/\(name)", kind: .audio)
+            XCTAssertTrue(item.supportsOfflinePlayback, "\(name) should be AVFoundation-native")
+        }
+
+        for name in ["Song.flac", "Song.opus", "Song.ogg"] {
+            let item = MediaItem(id: name, name: name, path: "/\(name)", kind: .audio)
+            XCTAssertFalse(item.supportsOfflinePlayback, "\(name) should stay server-transcoded")
+        }
+    }
+}
+
+final class AudioSessionPolicyTests: XCTestCase {
+    func testInterruptionBeganPausesOnlyWhenPlaying() {
+        XCTAssertEqual(AudioSessionPolicy.response(to: .began, wasPlaying: true), .pause)
+        XCTAssertEqual(AudioSessionPolicy.response(to: .began, wasPlaying: false), .none)
+    }
+
+    func testInterruptionEndResumesOnlyWhenPreviouslyPlayingAndAllowed() {
+        XCTAssertEqual(
+            AudioSessionPolicy.response(to: .ended(shouldResume: true), wasPlaying: true),
+            .resume
+        )
+        XCTAssertEqual(
+            AudioSessionPolicy.response(to: .ended(shouldResume: true), wasPlaying: false),
+            .none
+        )
+        XCTAssertEqual(
+            AudioSessionPolicy.response(to: .ended(shouldResume: false), wasPlaying: true),
+            .none
+        )
+    }
+
+    func testHeadphoneDisconnectPausesWithoutAutoResuming() {
+        XCTAssertEqual(
+            AudioSessionPolicy.response(to: .oldDeviceUnavailable, wasPlaying: true),
+            .pause
+        )
+        XCTAssertEqual(
+            AudioSessionPolicy.response(to: .oldDeviceUnavailable, wasPlaying: false),
+            .none
+        )
+        XCTAssertEqual(
+            AudioSessionPolicy.response(to: .newDeviceAvailable, wasPlaying: false),
+            .none
+        )
+        XCTAssertEqual(AudioSessionPolicy.response(to: .other, wasPlaying: true), .none)
+    }
 }
 
 final class HistoryEntryTests: XCTestCase {

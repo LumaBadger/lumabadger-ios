@@ -189,7 +189,7 @@ public struct MediaItem: Identifiable, Codable, Hashable, Sendable {
         case .video:
             return ["mp4", "m4v", "mov"].contains(fileExtension)
         case .audio:
-            return ["m4a", "mp3", "wav", "aif", "aiff", "caf", "alac"].contains(fileExtension)
+            return ["m4a", "mp3", "wav", "aif", "aiff", "caf", "aac", "adts", "alac"].contains(fileExtension)
         default:
             return false
         }

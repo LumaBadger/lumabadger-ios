@@ -15,6 +15,36 @@ public struct APIConfiguration: Hashable, Sendable {
     }
 }
 
+/// Audio containers and codecs the server can play without transcoding.
+public struct AudioCapabilities: Codable, Hashable, Sendable {
+    public var containers: [String]
+    public var codecs: [String]
+
+    public init(containers: [String] = [], codecs: [String] = []) {
+        self.containers = containers
+        self.codecs = codecs
+    }
+
+    public func supportsContainer(_ container: String) -> Bool {
+        let normalized = container.lowercased()
+        return containers.contains { candidate in
+            let value = candidate.lowercased()
+            if value == normalized { return true }
+            let pair = Set([value, normalized])
+            return pair == ["aac", "adts"] || pair == ["aif", "aiff"]
+        }
+    }
+
+    public func supportsCodec(_ codec: String) -> Bool {
+        let normalized = codec.lowercased()
+        return codecs.contains { candidate in
+            let value = candidate.lowercased()
+            if value == normalized { return true }
+            return value == "pcm" && normalized.hasPrefix("pcm_")
+        }
+    }
+}
+
 public enum ServerCapability: String, Sendable {
     case sourceBrowsing = "source_browsing"
     case hlsTranscoding = "hls_transcoding"
@@ -32,6 +62,8 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     public var pairingRequired: Bool?
     public var pairingAvailable: Bool?
     public var capabilities: [String]
+    public var capabilityVersion: Int?
+    public var audioCapabilities: AudioCapabilities?
 
     public init(
         id: String? = nil,
@@ -39,7 +71,9 @@ public struct ServerInfo: Codable, Hashable, Sendable {
         version: String? = nil,
         pairingRequired: Bool? = nil,
         pairingAvailable: Bool? = nil,
-        capabilities: [String] = []
+        capabilities: [String] = [],
+        capabilityVersion: Int? = nil,
+        audioCapabilities: AudioCapabilities? = nil
     ) {
         self.id = id
         self.name = name
@@ -47,6 +81,20 @@ public struct ServerInfo: Codable, Hashable, Sendable {
         self.pairingRequired = pairingRequired
         self.pairingAvailable = pairingAvailable
         self.capabilities = capabilities
+        self.capabilityVersion = capabilityVersion
+        self.audioCapabilities = audioCapabilities
+    }
+
+    /// Whether the server advertises native (non-transcoded) playback for the
+    /// given audio container and optional codec.
+    public func supportsAudio(container: String, codec: String? = nil) -> Bool {
+        guard let audioCapabilities, audioCapabilities.supportsContainer(container) else {
+            return false
+        }
+        if let codec {
+            return audioCapabilities.supportsCodec(codec)
+        }
+        return true
     }
 
     public func supports(_ capability: ServerCapability) -> Bool {

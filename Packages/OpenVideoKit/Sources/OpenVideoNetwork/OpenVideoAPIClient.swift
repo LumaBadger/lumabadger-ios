@@ -27,8 +27,8 @@ private struct ClientPlaybackCapabilities: Encodable {
 
     static let appleNative = ClientPlaybackCapabilities(
         videoCodecs: ["h264", "hevc"],
-        audioCodecs: ["aac", "mp3", "alac", "pcm_s16le", "pcm_s24le"],
-        containers: ["mp4", "m4v", "mov", "m4a", "mp3", "wav", "aiff"]
+        audioCodecs: ["aac", "alac", "mp3", "pcm"],
+        containers: ["mp4", "m4v", "mov", "m4a", "mp3", "wav", "caf", "aiff", "aif", "aac", "adts"]
     )
 }
 
