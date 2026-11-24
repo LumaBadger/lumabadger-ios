@@ -205,7 +205,7 @@ public struct FileBrowserView: View {
             .id(item.id)
         }
         .sheet(item: $viewingImage) { item in
-            ImageViewerView(item: item, client: client)
+            ImageViewerView(items: model.images, startItem: item, client: client)
                 .id(item.id)
         }
         .alert(
