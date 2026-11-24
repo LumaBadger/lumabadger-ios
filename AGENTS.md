@@ -14,6 +14,7 @@ This repository contains the native iOS and iPadOS client for **OpenVideo**, an 
    - Use structured concurrency (`async`/`await`, `TaskGroup`, `AsyncStream`); avoid unstructured `Task { }` unless attaching to a SwiftUI view lifecycle `.task`.
 4. **Codec Strategy (Server Does the Heavy Lifting):** Do not pull in bulky third-party software decoders (like VLCKit, FFmpegKit, or MobileVLCKit) into the client. AVFoundation natively handles MP4, M4V, MOV, H.264, HEVC, AAC, MP3, ALAC, WAV, and WebVTT. Incompatible formats (MKV, AVI, WMV, FLAC, Opus) are transcoded or remuxed to HLS / MP4 on the fly by the OpenVideo server. The client should remain lightweight and rely on Apple frameworks.
 5. **Zero Feature Gating:** StoreKit 2 tips are 100% voluntary. No streaming, downloading, transcoding, or audio playback features may be gated behind a tip.
+6. **Fix Server Issues in the Server:** If a problem appears to be explicitly a server issue (for example, an incorrect `Content-Type`, status code, range response, transcoding output, or missing API field), do not mask it with a client workaround. Report the problem and the specific server change required instead. Implement client-side changes only for client defects or when the user explicitly asks for a client workaround.
 
 ---
 
