@@ -18,6 +18,8 @@ public final class BrowseViewModel {
     public private(set) var isLoading = false
     public private(set) var nextCursor: String?
     public var errorMessage: String?
+    public private(set) var historyEntries: [String: HistoryEntry] = [:]
+    public private(set) var hasHistoryData = false
 
     private let client: OpenVideoAPIClient
     private let location: BrowseLocation
@@ -84,10 +86,31 @@ public final class BrowseViewModel {
     public func load(force: Bool = false) async {
         guard force || listing == nil else { return }
         await fetch()
+        await refreshHistory()
     }
 
     public func refresh() async {
         await fetch()
+        await refreshHistory()
+    }
+
+    /// Reloads watch history without re-fetching the directory listing, so
+    /// played indicators stay current while the browser is open.
+    public func refreshHistory() async {
+        do {
+            let entries = try await client.history()
+            historyEntries = entries.reduce(into: [:]) { result, entry in
+                result[entry.mediaID] = entry
+            }
+            hasHistoryData = true
+        } catch {
+            // Leave the previous history in place when the server is
+            // unreachable; indicators are simply not shown until it loads.
+        }
+    }
+
+    public func historyEntry(for item: MediaItem) -> HistoryEntry? {
+        historyEntries[item.id]
     }
 
     public func loadMore() async {

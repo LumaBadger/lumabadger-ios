@@ -169,6 +169,9 @@ public struct FileBrowserView: View {
             guard phase == .active, model.hasLoaded else { return }
             Task { await model.refresh() }
         }
+        .onChange(of: app.historyRevision) { _, _ in
+            Task { await model.refreshHistory() }
+        }
         .overlay(alignment: .bottom) {
             if model.isLoading && model.listing != nil {
                 ProgressView()
@@ -177,7 +180,9 @@ public struct FileBrowserView: View {
                     .padding(.bottom, 8)
             }
         }
-        .sheet(item: $playingItem) { item in
+        .sheet(item: $playingItem, onDismiss: {
+            Task { await model.refresh() }
+        }) { item in
             let localURL = app.downloads?.record(for: item.id)?.playableLocalURL
             Group {
                 if item.kind == .audio {
@@ -287,6 +292,14 @@ public struct FileBrowserView: View {
                         }
                         if let resolution = resolutionLabel(item) {
                             Text(resolution)
+                        }
+                        if item.kind == .video, model.hasHistoryData, model.historyEntry(for: item) == nil {
+                            Text("Unplayed")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .font(.caption)
