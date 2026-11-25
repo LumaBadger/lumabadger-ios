@@ -275,7 +275,11 @@ public struct FileBrowserView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                MediaThumbnailView(item: item, client: client)
+                MediaThumbnailView(
+                    item: item,
+                    client: client,
+                    progress: watchProgress(for: item)
+                )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.name)
@@ -318,6 +322,14 @@ public struct FileBrowserView: View {
         .buttonStyle(.plain)
         .disabled(!item.isPlayable)
         .accessibilityHint(item.isPlayable ? "Plays \(item.name)" : "")
+    }
+
+    private func watchProgress(for item: MediaItem) -> Double? {
+        guard item.kind == .video,
+              let entry = model.historyEntry(for: item),
+              !entry.isCompleted else { return nil }
+        let fraction = entry.progressFraction
+        return fraction > 0 ? fraction : nil
     }
 
     private func resolutionLabel(_ item: MediaItem) -> String? {

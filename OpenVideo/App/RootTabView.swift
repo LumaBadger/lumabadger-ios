@@ -9,11 +9,6 @@ struct RootTabView: View {
                     Label("Browse", systemImage: "folder")
                 }
 
-            HistoryTabView()
-                .tabItem {
-                    Label("History", systemImage: "clock.arrow.circlepath")
-                }
-
             DownloadsTabView()
                 .tabItem {
                     Label("Downloads", systemImage: "arrow.down.circle")

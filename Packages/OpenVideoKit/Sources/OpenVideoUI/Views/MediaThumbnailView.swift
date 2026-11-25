@@ -6,12 +6,14 @@ import OpenVideoNetwork
 public struct MediaThumbnailView: View {
     public let item: MediaItem
     public let client: OpenVideoAPIClient
+    public let progress: Double?
 
     @State private var image: UIImage?
 
-    public init(item: MediaItem, client: OpenVideoAPIClient) {
+    public init(item: MediaItem, client: OpenVideoAPIClient, progress: Double? = nil) {
         self.item = item
         self.client = client
+        self.progress = progress
     }
 
     public var body: some View {
@@ -27,6 +29,23 @@ public struct MediaThumbnailView: View {
                 Image(systemName: iconName)
                     .font(.title3)
                     .foregroundStyle(.secondary)
+            }
+            if let progress, progress > 0, progress < 0.999 {
+                VStack {
+                    Spacer()
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(.black.opacity(0.35))
+                            Capsule()
+                                .fill(Color.accentColor)
+                                .frame(width: proxy.size.width * progress)
+                        }
+                    }
+                    .frame(height: 3)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
+                }
             }
         }
         .frame(width: 96, height: 56)

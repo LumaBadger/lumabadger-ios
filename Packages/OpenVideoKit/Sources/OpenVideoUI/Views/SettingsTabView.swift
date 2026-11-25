@@ -96,7 +96,7 @@ public struct SettingsTabView: View {
                     if historyCleared {
                         Text("Watch history cleared.")
                     } else {
-                        Text("Removes watch progress from the server for this and all paired devices. Individual items can be removed from the History tab.")
+                        Text("Removes watch progress from the server for this and all paired devices.")
                     }
                 }
 
