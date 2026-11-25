@@ -102,9 +102,7 @@ public struct ImageViewerView: View {
                 return
             }
             do {
-                try await PHPhotoLibrary.shared().performChanges {
-                    PHAssetChangeRequest.creationRequestForAsset(from: image)
-                }
+                try await PhotoLibrarySaver.save(image)
                 showToast("Saved to Photos")
             } catch {
                 showToast("Could not save image: \(error.localizedDescription)")
@@ -325,6 +323,21 @@ private final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
             height: size.height
         )
         zoom(to: rect, animated: true)
+    }
+}
+
+/// Saves a `UIImage` to the photo library.
+///
+/// PhotoKit runs the `performChanges` block on its own private queue. When the
+/// block is formed inside a main-actor-isolated type (as SwiftUI views are),
+/// Swift 6 infers the block to be main-actor isolated and traps at runtime when
+/// PhotoKit invokes it off the main actor. Forming the block in a `nonisolated`
+/// function avoids that inference.
+private enum PhotoLibrarySaver {
+    nonisolated static func save(_ image: UIImage) async throws {
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.creationRequestForAsset(from: image)
+        }
     }
 }
 #endif
