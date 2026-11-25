@@ -98,6 +98,11 @@ public struct VideoPlayerView: View {
                 scheduleAutoHide()
             }
         }
+        .onChange(of: controller.hasEnded) { _, ended in
+            if ended {
+                dismiss()
+            }
+        }
         .onDisappear {
             hideTask?.cancel()
             controller.finish()

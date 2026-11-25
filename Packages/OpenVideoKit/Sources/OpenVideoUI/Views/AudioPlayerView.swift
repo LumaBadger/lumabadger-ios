@@ -171,6 +171,11 @@ public struct AudioPlayerView: View {
                 controller.start(from: 0)
             }
         }
+        .onChange(of: controller.hasEnded) { _, ended in
+            if ended {
+                dismiss()
+            }
+        }
         .onDisappear {
             controller.finish()
         }
