@@ -8,7 +8,7 @@ import OpenVideoNetwork
 public struct ImageViewerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection: MediaItem.ID
-    @State private var loadedImages: [MediaItem.ID: UIImage] = [:]
+    @State private var loadedImages: [MediaItem.ID: LoadedImage] = [:]
     @State private var isSaving = false
     @State private var toast: String?
     @State private var controlsVisible = true
@@ -28,7 +28,7 @@ public struct ImageViewerView: View {
     }
 
     private var currentImage: UIImage? {
-        loadedImages[selection]
+        loadedImages[selection]?.image
     }
 
     public var body: some View {
@@ -38,8 +38,8 @@ public struct ImageViewerView: View {
 
                 TabView(selection: $selection) {
                     ForEach(items) { item in
-                        ImagePageView(item: item, client: client) { image in
-                            loadedImages[item.id] = image
+                        ImagePageView(item: item, client: client) { image, data in
+                            loadedImages[item.id] = LoadedImage(image: image, data: data)
                         } onSingleTap: {
                             toggleControls()
                         }
@@ -92,7 +92,7 @@ public struct ImageViewerView: View {
     }
 
     private func saveCurrentImage() {
-        guard let image = currentImage, !isSaving else { return }
+        guard let loaded = loadedImages[selection], !isSaving else { return }
         isSaving = true
         Task {
             defer { isSaving = false }
@@ -102,7 +102,7 @@ public struct ImageViewerView: View {
                 return
             }
             do {
-                try await PhotoLibrarySaver.save(image)
+                try await PhotoLibrarySaver.save(loaded.data)
                 showToast("Saved to Photos")
             } catch {
                 showToast("Could not save image: \(error.localizedDescription)")
@@ -121,6 +121,11 @@ public struct ImageViewerView: View {
     }
 }
 
+private struct LoadedImage {
+    let image: UIImage
+    let data: Data
+}
+
 private struct ImagePageView: View {
     @State private var image: UIImage?
     @State private var isLoading = true
@@ -128,7 +133,7 @@ private struct ImagePageView: View {
 
     let item: MediaItem
     let client: OpenVideoAPIClient
-    let onImageLoaded: (UIImage) -> Void
+    let onImageLoaded: (UIImage, Data) -> Void
     let onSingleTap: () -> Void
 
     var body: some View {
@@ -172,7 +177,7 @@ private struct ImagePageView: View {
                 return
             }
             image = decoded
-            onImageLoaded(decoded)
+            onImageLoaded(decoded, data)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -326,7 +331,10 @@ private final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
     }
 }
 
-/// Saves a `UIImage` to the photo library.
+/// Saves the image's original encoded bytes to the photo library.
+///
+/// Adding the file's own data lets PhotoKit store it as-is, avoiding a lossy
+/// re-encode and preserving the original metadata.
 ///
 /// PhotoKit runs the `performChanges` block on its own private queue. When the
 /// block is formed inside a main-actor-isolated type (as SwiftUI views are),
@@ -334,9 +342,10 @@ private final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
 /// PhotoKit invokes it off the main actor. Forming the block in a `nonisolated`
 /// function avoids that inference.
 private enum PhotoLibrarySaver {
-    nonisolated static func save(_ image: UIImage) async throws {
+    nonisolated static func save(_ data: Data) async throws {
         try await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest.creationRequestForAsset(from: image)
+            let request = PHAssetCreationRequest.forAsset()
+            request.addResource(with: .photo, data: data, options: nil)
         }
     }
 }
