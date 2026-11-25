@@ -237,28 +237,52 @@ private final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
     func display(_ image: UIImage) {
         displayedImage = image
         imageView.image = image
+        imageView.transform = .identity
         imageView.frame = CGRect(origin: .zero, size: image.size)
         contentSize = image.size
+        contentInset = .zero
+        contentOffset = .zero
+
+        minimumZoomScale = 1
+        maximumZoomScale = 1
+        zoomScale = 1
+
         needsInitialZoom = true
         setNeedsLayout()
+        applyFitZoomIfPossible()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
 
-        guard let image = displayedImage, bounds.width > 0, bounds.height > 0 else { return }
-
-        let fitScale = min(bounds.width / image.size.width, bounds.height / image.size.height)
-        minimumZoomScale = fitScale
-        maximumZoomScale = max(fitScale * 5, 1)
+        guard displayedImage != nil, bounds.width > 0, bounds.height > 0 else { return }
 
         if needsInitialZoom {
-            zoomScale = fitScale
-            needsInitialZoom = false
-        } else if zoomScale < minimumZoomScale {
-            setZoomScale(minimumZoomScale, animated: false)
+            applyFitZoomIfPossible()
+        } else {
+            updateZoomLimits()
+            if zoomScale < minimumZoomScale {
+                setZoomScale(minimumZoomScale, animated: false)
+            } else if zoomScale > maximumZoomScale {
+                setZoomScale(maximumZoomScale, animated: false)
+            }
+            centerImage()
         }
+    }
 
+    private func updateZoomLimits() {
+        guard let image = displayedImage, bounds.width > 0, bounds.height > 0 else { return }
+        let fitScale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        minimumZoomScale = fitScale
+        maximumZoomScale = max(fitScale * 5, fitScale, 1)
+    }
+
+    private func applyFitZoomIfPossible() {
+        guard let image = displayedImage, bounds.width > 0, bounds.height > 0 else { return }
+        updateZoomLimits()
+        let fitScale = min(bounds.width / image.size.width, bounds.height / image.size.height)
+        setZoomScale(fitScale, animated: false)
+        needsInitialZoom = false
         centerImage()
     }
 
