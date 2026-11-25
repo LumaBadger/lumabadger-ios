@@ -32,6 +32,20 @@ public struct FileBrowserView: View {
         app.supports(.qualitySelection) ? quality.serverValue : nil
     }
 
+    private var playingVideo: Binding<MediaItem?> {
+        Binding(
+            get: { playingItem?.kind == .video ? playingItem : nil },
+            set: { playingItem = $0 }
+        )
+    }
+
+    private var playingAudio: Binding<MediaItem?> {
+        Binding(
+            get: { playingItem?.kind == .audio ? playingItem : nil },
+            set: { playingItem = $0 }
+        )
+    }
+
     public var body: some View {
         List {
             if model.isLoading && model.listing == nil {
@@ -180,31 +194,30 @@ public struct FileBrowserView: View {
                     .padding(.bottom, 8)
             }
         }
-        .sheet(item: $playingItem, onDismiss: {
+        .fullScreenCover(item: playingVideo, onDismiss: {
             Task { await model.refresh() }
         }) { item in
-            let localURL = app.downloads?.record(for: item.id)?.playableLocalURL
-            Group {
-                if item.kind == .audio {
-                    AudioPlayerView(
-                        mediaID: item.id,
-                        title: item.name,
-                        client: client,
-                        quality: requestedQuality,
-                        localURL: localURL,
-                        staleMediaResolver: { await model.resolveFreshID(for: item) }
-                    )
-                } else {
-                    VideoPlayerView(
-                        mediaID: item.id,
-                        title: item.name,
-                        client: client,
-                        quality: requestedQuality,
-                        localURL: localURL,
-                        staleMediaResolver: { await model.resolveFreshID(for: item) }
-                    )
-                }
-            }
+            VideoPlayerView(
+                mediaID: item.id,
+                title: item.name,
+                client: client,
+                quality: requestedQuality,
+                localURL: app.downloads?.record(for: item.id)?.playableLocalURL,
+                staleMediaResolver: { await model.resolveFreshID(for: item) }
+            )
+            .id(item.id)
+        }
+        .sheet(item: playingAudio, onDismiss: {
+            Task { await model.refresh() }
+        }) { item in
+            AudioPlayerView(
+                mediaID: item.id,
+                title: item.name,
+                client: client,
+                quality: requestedQuality,
+                localURL: app.downloads?.record(for: item.id)?.playableLocalURL,
+                staleMediaResolver: { await model.resolveFreshID(for: item) }
+            )
             .id(item.id)
         }
         .sheet(item: $viewingImage) { item in

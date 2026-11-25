@@ -16,6 +16,20 @@ public struct DownloadsTabView: View {
 
     private var items: [OfflineMedia] { manager?.items ?? [] }
 
+    private var playingVideo: Binding<OfflineMedia?> {
+        Binding(
+            get: { playingItem?.kind == .video ? playingItem : nil },
+            set: { playingItem = $0 }
+        )
+    }
+
+    private var playingAudio: Binding<OfflineMedia?> {
+        Binding(
+            get: { playingItem?.kind == .audio ? playingItem : nil },
+            set: { playingItem = $0 }
+        )
+    }
+
     public var body: some View {
         NavigationStack {
             Group {
@@ -80,25 +94,25 @@ public struct DownloadsTabView: View {
                 Text("The downloaded file will be removed from this device.")
             }
         }
-        .sheet(item: $playingItem) { item in
+        .fullScreenCover(item: playingVideo) { item in
             if let url = item.localURL {
-                Group {
-                    if item.kind == .audio {
-                        AudioPlayerView(
-                            mediaID: item.id,
-                            title: item.name,
-                            client: app.client,
-                            localURL: url
-                        )
-                    } else {
-                        VideoPlayerView(
-                            mediaID: item.id,
-                            title: item.name,
-                            client: app.client,
-                            localURL: url
-                        )
-                    }
-                }
+                VideoPlayerView(
+                    mediaID: item.id,
+                    title: item.name,
+                    client: app.client,
+                    localURL: url
+                )
+                .id(item.id)
+            }
+        }
+        .sheet(item: playingAudio) { item in
+            if let url = item.localURL {
+                AudioPlayerView(
+                    mediaID: item.id,
+                    title: item.name,
+                    client: app.client,
+                    localURL: url
+                )
                 .id(item.id)
             }
         }
