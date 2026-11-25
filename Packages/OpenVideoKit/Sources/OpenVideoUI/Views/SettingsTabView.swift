@@ -5,7 +5,6 @@ import OpenVideoCore
 public struct SettingsTabView: View {
     @Environment(AppEnvironment.self) private var app
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
-    @AppStorage(AppEnvironment.deviceNamePreferenceKey) private var deviceName = ""
     @State private var showingPairing = false
     @State private var showingTips = false
     @State private var showingClearCache = false
@@ -14,23 +13,12 @@ public struct SettingsTabView: View {
     @State private var historyError: String?
     @State private var historyCleared = false
     @State private var cache = LocalCacheViewModel()
-    @State private var pairedDevices: PairedDevicesViewModel?
 
     public init() {}
 
     public var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Device Name", text: $deviceName)
-                        .textInputAutocapitalization(.words)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("This Device")
-                } footer: {
-                    Text("Shared with servers when pairing. Re-pair to update how this device appears in Paired Devices.")
-                }
-
                 Section("Connection") {
                     if let server = app.activeServer {
                         LabeledContent("Server", value: server.name)
@@ -51,71 +39,6 @@ public struct SettingsTabView: View {
                         )
                         .foregroundStyle(.orange)
                         Button("Re-pair \(server.name)…") { showingPairing = true }
-                    }
-                }
-
-                if app.client != nil {
-                    Section("Paired Devices") {
-                        if let pairedDevices {
-                            if pairedDevices.isLoading && pairedDevices.devices.isEmpty {
-                                ProgressView()
-                            } else if pairedDevices.devices.isEmpty {
-                                Text("No paired devices.")
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                ForEach(pairedDevices.devices) { device in
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            HStack(spacing: 6) {
-                                                Text(device.deviceName)
-                                                if pairedDevices.isCurrentDevice(device) {
-                                                    Text("This Device")
-                                                        .font(.caption2.weight(.semibold))
-                                                        .foregroundStyle(.tint)
-                                                }
-                                            }
-                                            Text("Last seen \(device.lastSeenAt.formatted(date: .abbreviated, time: .shortened))")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        if pairedDevices.revokingDeviceID == device.id {
-                                            ProgressView()
-                                        } else if !pairedDevices.isCurrentDevice(device) {
-                                            Button("Revoke", role: .destructive) {
-                                                Task { await pairedDevices.revoke(device) }
-                                            }
-                                            .buttonStyle(.borderless)
-                                        }
-                                    }
-                                }
-                            }
-                            if let error = pairedDevices.errorMessage {
-                                Text(error)
-                                    .font(.footnote)
-                                    .foregroundStyle(.red)
-                            }
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                }
-
-                if let info = app.serverInfo {
-                    Section("Server Details") {
-                        LabeledContent("Name", value: info.name)
-                        if let version = info.version {
-                            LabeledContent("Version", value: version)
-                        }
-                        if let pairingRequired = info.pairingRequired {
-                            LabeledContent("Pairing Required", value: pairingRequired ? "Yes" : "No")
-                        }
-                        if let pairingAvailable = info.pairingAvailable {
-                            LabeledContent("Pairing Available", value: pairingAvailable ? "Yes" : "No")
-                        }
-                        if !info.capabilities.isEmpty {
-                            LabeledContent("Capabilities", value: info.capabilities.joined(separator: ", "))
-                        }
                     }
                 }
 
@@ -211,22 +134,7 @@ public struct SettingsTabView: View {
             }
             .navigationTitle("Settings")
             .task {
-                if deviceName.isEmpty {
-                    deviceName = app.deviceName
-                }
                 await cache.refresh()
-            }
-            .task(id: app.activeServer?.id) {
-                guard let client = app.client else {
-                    pairedDevices = nil
-                    return
-                }
-                let model = PairedDevicesViewModel(
-                    client: client,
-                    currentDeviceID: app.activeServer?.deviceID
-                )
-                pairedDevices = model
-                await model.load()
             }
             .sheet(isPresented: $showingPairing) {
                 if let server = app.activeServer {
