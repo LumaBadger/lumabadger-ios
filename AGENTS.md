@@ -1,6 +1,6 @@
 # AGENTS.md — Guidelines for AI Coding Agents (`openvideo-ios`)
 
-This repository contains the native iOS and iPadOS client for **OpenVideo**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to an OpenVideo Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, plays video full screen in any orientation and audio via AVFoundation, shows unplayed and in-progress state directly in the browser, downloads original media for offline playback, and supports voluntary tips via StoreKit 2.
+This repository contains the native iOS and iPadOS client for **OpenVideo**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to an OpenVideo Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, plays video full screen in any orientation, presents images full screen, plays audio via AVFoundation, shows unplayed and in-progress state directly in the browser, downloads original media for offline playback, and supports voluntary tips via StoreKit 2.
 
 ---
 

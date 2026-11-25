@@ -1,6 +1,6 @@
 # OpenVideo iOS Client (`openvideo-ios`)
 
-A modern, native iOS and iPadOS client application written in Swift and SwiftUI for the OpenVideo ecosystem. Built to recreate the speed, simplicity, and direct file browsing of Air Video HD, with native full-screen video playback in any orientation (portrait, landscape, square), background audio streaming, offline downloads, in-browser watch progress, and developer support via StoreKit 2 tips.
+A modern, native iOS and iPadOS client application written in Swift and SwiftUI for the OpenVideo ecosystem. Built to recreate the speed, simplicity, and direct file browsing of Air Video HD, with native full-screen video and image viewing, background audio streaming, offline downloads, in-browser watch progress, and developer support via StoreKit 2 tips.
 
 ---
 
@@ -9,6 +9,7 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 - **Frictionless Discovery:** Automatically discover OpenVideo servers running on the local Wi-Fi network via Bonjour (ZeroConf), with manual entry for remote HTTPS/port-forwarded connections. Pair with a 6-digit PIN and an optional custom device name.
 - **File-Browser Paradigm:** Browse media files cleanly by folder hierarchy instead of waiting for heavy library scrapes or catalog synchronizations.
 - **Universal Player:** Seamlessly play portrait (9:16 mobile videos), landscape (16:9 films/TV), square (1:1), and arbitrary aspect ratios with proper letterboxing/pillarboxing.
+- **Full-Screen Image Viewer:** Open images in a native full-screen cover with pinch-to-zoom, paging between images in the folder, and save-to-Photos.
 - **Native AVPlayer Controls:** Utilize Apple’s AVFoundation framework for butter-smooth scrubbing, AirPlay 2, Picture-in-Picture (PiP), and native WebVTT subtitle support.
 - **Audio & Offline Support:** Stream music/audio files with background audio playback and Lock Screen controls; download original media files for offline playback when AVFoundation supports their container and codecs.
 - **Progress at a Glance:** Browse marks videos that have never been played and shows a thumbnail progress bar for partially watched videos, so a separate History tab is unnecessary.

@@ -220,7 +220,7 @@ public struct FileBrowserView: View {
             )
             .id(item.id)
         }
-        .sheet(item: $viewingImage) { item in
+        .fullScreenCover(item: $viewingImage) { item in
             ImageViewerView(items: model.images, startItem: item, client: client)
                 .id(item.id)
         }
