@@ -10,6 +10,7 @@ public struct ManualServerSheet: View {
     @State private var port = "8080"
     @State private var useHTTPS = false
     @State private var pin = ""
+    @State private var deviceName = ""
     @State private var isWorking = false
     @State private var errorMessage: String?
 
@@ -37,6 +38,16 @@ public struct ManualServerSheet: View {
                     Text("Server Address")
                 } footer: {
                     Text("Examples: 192.168.1.20, jesse-mac.tailscale.net:8080, or media.example.com")
+                }
+
+                Section {
+                    TextField("Device Name", text: $deviceName)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("This Device")
+                } footer: {
+                    Text("This name is shared with the server so you can recognize this device later.")
                 }
 
                 Section {
@@ -73,6 +84,11 @@ public struct ManualServerSheet: View {
             }
             .navigationTitle("Add Server")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if deviceName.isEmpty {
+                    deviceName = app.deviceName
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -108,7 +124,12 @@ public struct ManualServerSheet: View {
         errorMessage = nil
         Task {
             do {
-                try await app.pairAndSave(name: name, baseURL: url, pin: pin)
+                try await app.pairAndSave(
+                    name: name,
+                    baseURL: url,
+                    pin: pin,
+                    deviceName: deviceName
+                )
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription

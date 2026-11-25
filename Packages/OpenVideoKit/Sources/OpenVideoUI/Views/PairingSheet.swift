@@ -7,6 +7,7 @@ public struct PairingSheet: View {
 
     private let target: PairingTarget
     @State private var pin = ""
+    @State private var deviceName = ""
     @State private var isPairing = false
     @State private var errorMessage: String?
 
@@ -25,6 +26,16 @@ public struct PairingSheet: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                }
+
+                Section {
+                    TextField("Device Name", text: $deviceName)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("This Device")
+                } footer: {
+                    Text("This name is shared with the server so you can recognize this device later.")
                 }
 
                 Section {
@@ -53,6 +64,11 @@ public struct PairingSheet: View {
             }
             .navigationTitle(target.existingBookmark == nil ? "Pair Server" : "Re-pair Server")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if deviceName.isEmpty {
+                    deviceName = app.deviceName
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -78,9 +94,14 @@ public struct PairingSheet: View {
         Task {
             do {
                 if let bookmark = target.existingBookmark {
-                    try await app.pairExisting(bookmark, pin: pin)
+                    try await app.pairExisting(bookmark, pin: pin, deviceName: deviceName)
                 } else {
-                    try await app.pairAndSave(name: target.name, baseURL: target.baseURL, pin: pin)
+                    try await app.pairAndSave(
+                        name: target.name,
+                        baseURL: target.baseURL,
+                        pin: pin,
+                        deviceName: deviceName
+                    )
                 }
                 dismiss()
             } catch {

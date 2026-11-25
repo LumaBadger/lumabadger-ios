@@ -298,9 +298,25 @@ public final class AppEnvironment {
 
     // MARK: - Pairing
 
+    /// Persists a custom device name chosen during pairing so later pairings
+    /// default to it, and returns the name to report to the server.
+    private func resolvedDeviceName(_ candidate: String?) -> String {
+        guard let candidate else { return deviceName }
+        let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return deviceName }
+        UserDefaults.standard.set(trimmed, forKey: Self.deviceNamePreferenceKey)
+        return trimmed
+    }
+
     /// Pairs a new address with its 6-digit PIN, stores the token in the
     /// Keychain and persists a bookmark.
-    public func pairAndSave(name: String, baseURL: URL, pin: String) async throws {
+    public func pairAndSave(
+        name: String,
+        baseURL: URL,
+        pin: String,
+        deviceName: String? = nil
+    ) async throws {
+        let deviceName = resolvedDeviceName(deviceName)
         let pairingClient = OpenVideoAPIClient(configuration: APIConfiguration(baseURL: baseURL))
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
 
@@ -336,7 +352,12 @@ public final class AppEnvironment {
 
     /// Re-pairs an existing bookmark (for example after the server rotated
     /// its client tokens).
-    public func pairExisting(_ bookmark: ServerBookmark, pin: String) async throws {
+    public func pairExisting(
+        _ bookmark: ServerBookmark,
+        pin: String,
+        deviceName: String? = nil
+    ) async throws {
+        let deviceName = resolvedDeviceName(deviceName)
         let pairingClient = OpenVideoAPIClient(configuration: APIConfiguration(baseURL: bookmark.baseURL))
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
         var updated = bookmark
