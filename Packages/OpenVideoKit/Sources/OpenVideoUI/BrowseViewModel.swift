@@ -4,7 +4,7 @@ import Observation
 import OpenVideoCore
 import OpenVideoNetwork
 
-enum BrowseLocation: Hashable, Sendable {
+enum BrowseLocation: Hashable, Codable, Sendable {
     case path(String)
     case source(id: String, name: String)
     case directory(id: String, name: String)

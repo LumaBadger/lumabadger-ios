@@ -67,9 +67,7 @@ public struct FileBrowserView: View {
             if !model.folders.isEmpty {
                 Section("Folders") {
                     ForEach(model.folders) { folder in
-                        NavigationLink {
-                            FileBrowserView(client: client, location: model.childLocation(for: folder))
-                        } label: {
+                        NavigationLink(value: model.childLocation(for: folder)) {
                             Label(folder.name, systemImage: "folder.fill")
                                 .labelStyle(.titleAndIcon)
                         }
