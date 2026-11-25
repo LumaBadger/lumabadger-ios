@@ -1,6 +1,6 @@
 # AGENTS.md — Guidelines for AI Coding Agents (`openvideo-ios`)
 
-This repository contains the native iOS and iPadOS client for **OpenVideo**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to an OpenVideo Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, streams multi-orientation video and audio via AVFoundation, downloads media for offline playback, and supports voluntary tips via StoreKit 2.
+This repository contains the native iOS and iPadOS client for **OpenVideo**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to an OpenVideo Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, plays video full screen in any orientation and audio via AVFoundation, shows unplayed and in-progress state directly in the browser, downloads original media for offline playback, and supports voluntary tips via StoreKit 2.
 
 ---
 
@@ -33,25 +33,34 @@ This repository contains the native iOS and iPadOS client for **OpenVideo**, an 
 Run these commands to verify builds and test runs before finalizing tasks:
 
 ```bash
-# 1. Run unit tests on domain packages (Fast, headless, no simulator launch required)
-swift test
+# 1. Run package tests (fast, headless, no simulator launch required).
+(cd Packages/OpenVideoKit && swift test)
 
-# 2. Build the main iOS App scheme (Simulator)
+# If SwiftPM's sandbox cannot run on the host
+# (sandbox_apply: Operation not permitted), add --disable-sandbox.
+(cd Packages/OpenVideoKit && swift test --disable-sandbox)
+
+# 2. Build the iOS app for the Simulator.
 xcodebuild build \
   -project OpenVideo.xcodeproj \
   -scheme OpenVideo \
-  -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+  -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath .build/DerivedData
 
-# 3. Run all app and UI tests on simulator
-xcodebuild test \
-  -project OpenVideo.xcodeproj \
-  -scheme OpenVideo \
-  -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
-  -derivedDataPath .build/DerivedData
+# 3. If xcodebuild cannot resolve packages in a restricted environment,
+#    compile the package (including UIKit-only UI) for the simulator.
+(cd Packages/OpenVideoKit && \
+  SDK=$(xcrun --sdk iphonesimulator --show-sdk-path) && \
+  swift build --disable-sandbox --triple arm64-apple-ios17.0-simulator \
+    -Xswiftc -sdk -Xswiftc "$SDK" -Xcc -isysroot -Xcc "$SDK")
 
-3. Repository & Package Layout
+# The Xcode scheme has no app/UI test target; package tests are the
+# automated test suite. Do not claim xcodebuild test covers UI behavior.
+```
 
+## 3. Repository & Package Layout
+
+```text
 openvideo-ios/
 ├── OpenVideo.xcodeproj          # Thin shell project (App target, Info.plist, Entitlements)
 ├── AGENTS.md                    # This instruction file
@@ -59,42 +68,43 @@ openvideo-ios/
 ├── OpenVideo/                   # App Shell Source
 │   ├── App/
 │   │   ├── OpenVideoApp.swift   # @main entry point; boots OpenVideoKit
-│   │   └── RootTabView.swift    # 4-tab top-level navigation container
+│   │   └── RootTabView.swift    # 3-tab top-level navigation container
 │   ├── Assets.xcassets          # App icons, accent colors
 │   └── OpenVideo.entitlements   # Network access, background modes
 └── Packages/
     └── OpenVideoKit/            # Core Local Swift Package containing domain modules
         ├── Package.swift
         ├── Sources/
-        │   ├── OpenVideoCore/   # Pure domain models (Media, Source, PlaybackSession, Sendable types)
-        │   ├── OpenVideoNetwork/# APIClient, Bonjour NWBrowser service, DTOs
-        │   ├── OpenVideoStorage/# GRDB SQLite migrations, download registry, bookmarks
-        │   ├── OpenVideoPlayer/ # AVPlayer controller, orientation engine, WebVTT coordinator
-        │   └── OpenVideoUI/     # Reusable SwiftUI views (FileBrowser, CustomPlayer, TipJar)
+        │   ├── OpenVideoCore/   # Pure domain models (Media, Source, PlaybackSession, history, Sendable types)
+        │   ├── OpenVideoNetwork/# APIClient, Bonjour discovery, DTOs
+        │   ├── OpenVideoStorage/# GRDB SQLite migrations, downloads, bookmarks, token store
+        │   ├── OpenVideoPlayer/ # PlaybackController, NowPlayingController, WebVTT parsing
+        │   └── OpenVideoUI/     # SwiftUI tabs, browser, players, settings, tip jar, view models
         └── Tests/
             ├── OpenVideoCoreTests/
             ├── OpenVideoNetworkTests/ # Mock URLProtocol tests (offline API tests)
             ├── OpenVideoStorageTests/ # In-memory GRDB tests
-            └── OpenVideoPlayerTests/  # Aspect ratio math, resume logic tests
+            └── OpenVideoPlayerTests/  # Resume, transport, and WebVTT tests
+```
 
-4. Coding Standards & Conventions
+## 4. Coding Standards & Conventions
 
-4.1. Observation & SwiftUI
+### 4.1 Observation & SwiftUI
 
 - Use the modern @Observable macro for view models instead of the legacy ObservableObject / @Published.
 - Inject dependencies via standard initializer injection or SwiftUI .environment values.
 - Never place network calls, database queries, or AVPlayer manipulations directly inside SwiftUI view bodies. Delegate all actions to @MainActor @Observable view models.
 
-4.2. Media Player & Orientation Handling
+### 4.2 Media Player & Orientation Handling
 
 The player must handle vertical video (9:16), horizontal video (16:9), and square video (1:1) gracefully:
 - Wrap AVPlayerLayer via a SwiftUI UIViewRepresentable to dynamically set videoGravity:
   - .resizeAspect (Default): Shows the entire video without cropping.
   - .resizeAspectFill: Zooms to fill screen on user toggle.
-- Do not lock the entire app interface orientation to landscape when playing a video. Let portrait videos play vertically and allow landscape videos to rotate or stretch to width.
+- Present video playback in a full-screen cover (audio remains a sheet). All four orientations are declared in `Info.plist`; do not lock the app to landscape. Let portrait videos play vertically and landscape videos fill the screen as the device rotates.
 - Subtitle overlays (WebVTT) must be pinned relative to the letterboxed video display rect, not floating outside the visible frame.
 
-4.3. Background Audio & Now Playing
+### 4.3 Background Audio & Now Playing
 
 - When playing audio files (MP3, M4A, WAV, etc.), configure the AVAudioSession:
 
@@ -104,50 +114,54 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Publish current track information to MPNowPlayingInfoCenter.default().nowPlayingInfo.
 - Wire playback commands (play, pause, toggle, skip) to MPRemoteCommandCenter.shared().
 
-4.4. Persistence with GRDB.swift
+### 4.4 Persistence with GRDB.swift
 
-- Maintain a single shared DatabaseQueue or DatabasePool inside OpenVideoStorage.
-- Always run database migrations using DatabaseMigrator:
+- Maintain a single shared `DatabaseQueue` owned by `AppDatabase` inside OpenVideoStorage.
+- Register every schema change in `AppDatabase.migrator` using `DatabaseMigrator`; never mutate the schema ad hoc:
 
   var migrator = DatabaseMigrator()
-  migrator.registerMigration("v1_create_downloads") { db in
-      try db.create(table: "offline_media") { t in
-          t.column("id", .text).primaryKey()
+  migrator.registerMigration("v2_create_watch_progress") { db in
+      try db.create(table: "watch_progress") { t in
+          t.column("server_id", .text).notNull()
           t.column("media_id", .text).notNull()
-          t.column("title", .text).notNull()
-          t.column("local_file_path", .text).notNull()
-          t.column("file_size_bytes", .integer).notNull()
-          t.column("downloaded_at", .datetime).notNull()
+          t.column("position_seconds", .double).notNull()
+          t.column("duration_seconds", .double)
+          t.column("updated_at", .double).notNull()
+          t.primaryKey(["server_id", "media_id"])
       }
   }
 
+- The current schema also includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data).
 - Use parameterized queries or GRDB's query builder. In tests, initialize SQLite using in-memory databases (DatabaseQueue()).
 
-4.5. Offline Downloads
+### 4.5 Offline Downloads
 
 - Use URLSessionConfiguration.background(withIdentifier: "org.openvideo.downloads").
 - Save completed media files into the application’s Application Support/Downloads/ directory (not Caches/ or temporary folders that iOS can purge).
+- Downloads store the server's original file; offline playback still depends on AVFoundation supporting the source container and codecs.
 - Mark downloaded files with URLResourceValues.isExcludedFromBackupKey = true to respect Apple storage guidelines.
 
-4.6. StoreKit 2 Guidelines
+### 4.6 StoreKit 2 Guidelines
 
 - Use the Product.products(for:) async API to fetch tip products:
-  - openvideo.tip.coffee ($9.99 consumable)
-  - openvideo.tip.annual ($99.00 consumable tip)
+  - openvideo.tip.coffee (one-time coffee tip)
+  - openvideo.tip.annual (annual support tip)
+- Prices are configured in App Store Connect and shown via StoreKit's localized `displayPrice`.
 - Verify transactions via VerificationResult.verified(let transaction).
 - Finish all transactions explicitly: await transaction.finish().
 - Display a clear acknowledgment screen thanking the user without enabling extra features or paywalls.
 
-5. Testing Requirements for Agents
+## 5. Testing Requirements for Agents
 
-1. Fast Headless Tests (swift test):
-  - API client tests must use custom URLProtocol mocks to simulate server responses and errors (404, 403, 500) without real network calls.
-  - Persistence tests must run in-memory via GRDB.
-  - Test playback resume calculation logic:
-    - Under 30 seconds -> resume position = 0
-    - 30s to 90% duration -> resume offered
-    - 90%+ duration -> marked completed
-2. Simulator Test Verification:
-  - Before completing UI or player features, verify using xcodebuild test on the iPhone 16 simulator destination.
+1. Fast Headless Tests:
+   - Run `swift test` from `Packages/OpenVideoKit`. API client tests must use custom `URLProtocol` mocks to simulate server responses and errors (404, 403, 500) without real network calls.
+   - Persistence tests must run in-memory via GRDB.
+   - Test playback resume calculation logic:
+     - Under 30 seconds -> resume position = 0
+     - 30s to 90% duration -> resume offered
+     - 90%+ duration -> marked completed
+2. iOS Compilation:
+   - UIKit-only UI is excluded from macOS `swift test`; before completing UI or player features, build the app or compile the package for the iOS Simulator.
+   - The Xcode scheme currently has no app/UI test target, so package tests are the automated test suite.
 3. No Flaky Tests:
-  - Always avoid arbitrary Task.sleep delays in unit tests. Use structured expectations, async streams, or deterministic completion handlers.
+   - Avoid arbitrary Task.sleep delays in unit tests. Use structured expectations, async streams, or deterministic completion handlers.
