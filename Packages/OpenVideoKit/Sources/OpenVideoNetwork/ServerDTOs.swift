@@ -52,6 +52,7 @@ public enum ServerCapability: String, Sendable {
     case qualitySelection = "quality_selection"
     case imageBrowsing = "image_browsing"
     case downloads = "downloads"
+    case downloadJobs = "download_jobs"
     case subtitles = "subtitles"
 }
 
@@ -95,6 +96,13 @@ public struct ServerInfo: Codable, Hashable, Sendable {
             return audioCapabilities.supportsCodec(codec)
         }
         return true
+    }
+
+    /// Conversion-and-download jobs require both the capability flag and the
+    /// server's advertised API version.
+    public var supportsDownloadJobs: Bool {
+        guard let capabilityVersion, capabilityVersion >= 4 else { return false }
+        return capabilities.contains(ServerCapability.downloadJobs.rawValue)
     }
 
     public func supports(_ capability: ServerCapability) -> Bool {
@@ -167,15 +175,30 @@ struct ErrorEnvelope: Decodable, Sendable {
     let error: String?
     let message: String?
     let detail: String?
+    let code: String?
+    let errorCode: String?
 
     var displayMessage: String? {
         error ?? message ?? detail
+    }
+
+    /// The machine-readable code used by the download job endpoints.
+    var machineCode: String? {
+        code ?? errorCode
+    }
+
+    /// The human-readable message, preferring explicit message fields over a
+    /// bare `error` value that may itself be a machine code.
+    var userMessage: String? {
+        message ?? detail ?? error
     }
 
     private enum CodingKeys: String, CodingKey {
         case error
         case message
         case detail
+        case code
+        case errorCode = "error_code"
     }
 
     init(from decoder: Decoder) throws {
@@ -183,5 +206,7 @@ struct ErrorEnvelope: Decodable, Sendable {
         error = try? container.decodeIfPresent(String.self, forKey: .error)
         message = try? container.decodeIfPresent(String.self, forKey: .message)
         detail = try? container.decodeIfPresent(String.self, forKey: .detail)
+        code = try? container.decodeIfPresent(String.self, forKey: .code)
+        errorCode = try? container.decodeIfPresent(String.self, forKey: .errorCode)
     }
 }

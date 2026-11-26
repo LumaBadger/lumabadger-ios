@@ -230,6 +230,111 @@ public struct OpenVideoAPIClient: Sendable {
         try request("GET", path: "api/v1/media/\(pathEscape(mediaID))/download")
     }
 
+    // MARK: - Conversion and download jobs
+
+    /// Asks the server to convert an asset for offline playback. A server may
+    /// reuse an existing ready job, so callers should follow the returned job's
+    /// status rather than assuming a new conversion was started.
+    public func createDownloadJob(
+        mediaID: String,
+        quality: DownloadQuality? = nil
+    ) async throws -> DownloadJob {
+        let body = try makeEncoder().encode(
+            CreateDownloadJobRequest(mediaID: mediaID, quality: quality?.serverValue)
+        )
+        var request = try request("POST", path: "api/v1/downloads", body: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, _) = try await performRaw(request)
+        return try decodeDownloadJob(data)
+    }
+
+    public func downloadJob(id: String) async throws -> DownloadJob {
+        let (data, _) = try await performRaw(
+            try request("GET", path: "api/v1/downloads/\(pathEscape(id))")
+        )
+        return try decodeDownloadJob(data)
+    }
+
+    public func downloadJobs() async throws -> [DownloadJob] {
+        let (data, _) = try await performRaw(
+            try request("GET", path: "api/v1/downloads")
+        )
+        let decoder = JSONDecoder()
+        if let jobs = try? decoder.decode([DownloadJobDTO].self, from: data) {
+            return jobs.map { $0.model() }
+        }
+        do {
+            return try decoder.decode(DownloadJobListEnvelope.self, from: data).jobs.map { $0.model() }
+        } catch {
+            throw APIError.decodingFailed(String(describing: error))
+        }
+    }
+
+    /// A request for the converted artifact. Callers may add a `Range` header
+    /// to resume a partial transfer.
+    public func downloadJobFileRequest(id: String) throws -> URLRequest {
+        try request("GET", path: "api/v1/downloads/\(pathEscape(id))/file")
+    }
+
+    public func acknowledgeDownloadJob(id: String) async throws {
+        _ = try await performRaw(
+            try request("POST", path: "api/v1/downloads/\(pathEscape(id))/acknowledge")
+        )
+    }
+
+    public func cancelDownloadJob(id: String) async throws {
+        _ = try await performRaw(
+            try request("DELETE", path: "api/v1/downloads/\(pathEscape(id))")
+        )
+    }
+
+    private func decodeDownloadJob(_ data: Data) throws -> DownloadJob {
+        do {
+            return try JSONDecoder().decode(DownloadJobDTO.self, from: data).model()
+        } catch {
+            throw APIError.decodingFailed(String(describing: error))
+        }
+    }
+
+    private func performRaw(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw APIError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 {
+                onUnauthorized?()
+            }
+            let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
+            throw DownloadJobError(
+                status: http.statusCode,
+                code: envelope?.machineCode,
+                message: envelope?.userMessage,
+                retryAfter: retryAfter(from: http)
+            )
+        }
+        return (data, http)
+    }
+
+    private func retryAfter(from response: HTTPURLResponse) -> TimeInterval? {
+        guard let raw = response.value(forHTTPHeaderField: "Retry-After") else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespaces)
+        if let seconds = TimeInterval(value) {
+            return max(seconds, 0)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: value).map { max($0.timeIntervalSinceNow, 0) }
+    }
+
     // MARK: - Request plumbing
 
     private func pathEscape(_ value: String) -> String {
