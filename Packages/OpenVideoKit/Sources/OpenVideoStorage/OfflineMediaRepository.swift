@@ -45,7 +45,60 @@ public struct OfflineMediaRepository: Sendable {
             if totalBytes > 0 {
                 record.totalBytes = totalBytes
             }
-            record.state = DownloadState.downloading.rawValue
+            if record.state == DownloadState.downloading.rawValue
+                || record.state == DownloadState.pending.rawValue {
+                record.state = DownloadState.downloading.rawValue
+            }
+            record.updatedAt = date.timeIntervalSince1970
+            try record.save(db)
+        }
+    }
+
+    /// Mirrors a server conversion job into the local registry. Terminal
+    /// failures keep the server's code and message so the UI can explain them.
+    public func updateJob(id: String, job: DownloadJob, at date: Date = Date()) throws {
+        try database.writer.write { db in
+            guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
+            record.jobID = job.id
+            record.serverStatus = job.status.rawValue
+            record.jobProgress = job.progress
+            record.expiresAt = job.expiresAt?.timeIntervalSince1970
+            record.errorCode = job.errorCode
+            if let extensionName = job.artifactExtension, !extensionName.isEmpty {
+                record.artifactExtension = extensionName
+            }
+            if let size = job.sizeBytes, size > 0 {
+                record.totalBytes = size
+            }
+
+            switch job.status {
+            case .queued:
+                record.state = DownloadState.queued.rawValue
+                record.errorMessage = nil
+            case .converting:
+                record.state = DownloadState.converting.rawValue
+                record.errorMessage = nil
+            case .ready:
+                record.state = DownloadState.pending.rawValue
+                record.errorMessage = nil
+            case .failed:
+                record.state = DownloadState.failed.rawValue
+                record.errorMessage = job.errorMessage
+                    ?? job.errorCode
+                    ?? "The server could not convert this file."
+            case .canceled:
+                record.state = DownloadState.failed.rawValue
+                record.errorMessage = job.errorMessage ?? "The conversion was canceled."
+            case .expired:
+                record.state = DownloadState.failed.rawValue
+                record.errorMessage = job.errorMessage
+                    ?? "The converted file expired before it was downloaded."
+            case .unknown:
+                record.state = DownloadState.failed.rawValue
+                record.errorMessage = job.errorMessage
+                    ?? "The server reported an unrecognized conversion status."
+            }
+
             record.updatedAt = date.timeIntervalSince1970
             try record.save(db)
         }
@@ -58,8 +111,22 @@ public struct OfflineMediaRepository: Sendable {
             record.localPath = localPath
             record.totalBytes = totalBytes
             record.downloadedBytes = totalBytes
+            record.jobProgress = 1
             record.errorMessage = nil
+            record.errorCode = nil
             record.resumeData = nil
+            if record.jobID != nil {
+                record.serverStatus = DownloadJobStatus.ready.rawValue
+            }
+            record.updatedAt = date.timeIntervalSince1970
+            try record.save(db)
+        }
+    }
+
+    public func markAcknowledged(id: String, at date: Date = Date()) throws {
+        try database.writer.write { db in
+            guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
+            record.acknowledged = true
             record.updatedAt = date.timeIntervalSince1970
             try record.save(db)
         }
@@ -83,11 +150,23 @@ public struct OfflineMediaRepository: Sendable {
         }
     }
 
-    public func markFailed(id: String, message: String, at date: Date = Date()) throws {
+    public func markFailed(
+        id: String,
+        message: String,
+        code: String? = nil,
+        serverStatus: String? = nil,
+        at date: Date = Date()
+    ) throws {
         try database.writer.write { db in
             guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
             record.state = DownloadState.failed.rawValue
             record.errorMessage = message
+            if let code {
+                record.errorCode = code
+            }
+            if let serverStatus {
+                record.serverStatus = serverStatus
+            }
             record.updatedAt = date.timeIntervalSince1970
             try record.save(db)
         }
@@ -114,6 +193,13 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
     var updatedAt: Double
     var errorMessage: String?
     var resumeData: Data?
+    var jobID: String?
+    var serverStatus: String?
+    var jobProgress: Double?
+    var expiresAt: Double?
+    var errorCode: String?
+    var acknowledged: Bool
+    var artifactExtension: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -127,6 +213,13 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
         case updatedAt = "updated_at"
         case errorMessage = "error_message"
         case resumeData = "resume_data"
+        case jobID = "job_id"
+        case serverStatus = "server_status"
+        case jobProgress = "job_progress"
+        case expiresAt = "expires_at"
+        case errorCode = "error_code"
+        case acknowledged
+        case artifactExtension = "artifact_extension"
     }
 
     init(media: OfflineMedia) {
@@ -141,6 +234,13 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
         updatedAt = media.updatedAt.timeIntervalSince1970
         errorMessage = media.errorMessage
         resumeData = media.resumeData
+        jobID = media.jobID
+        serverStatus = media.serverStatus
+        jobProgress = media.jobProgress
+        expiresAt = media.expiresAt?.timeIntervalSince1970
+        errorCode = media.errorCode
+        acknowledged = media.acknowledged
+        artifactExtension = media.artifactExtension
     }
 
     var media: OfflineMedia? {
@@ -159,7 +259,14 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
             durationSeconds: durationSeconds,
             updatedAt: Date(timeIntervalSince1970: updatedAt),
             errorMessage: errorMessage,
-            resumeData: resumeData
+            resumeData: resumeData,
+            jobID: jobID,
+            serverStatus: serverStatus,
+            jobProgress: jobProgress,
+            expiresAt: expiresAt.map { Date(timeIntervalSince1970: $0) },
+            errorCode: errorCode,
+            acknowledged: acknowledged,
+            artifactExtension: artifactExtension
         )
     }
 }

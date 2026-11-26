@@ -1,9 +1,12 @@
 import Foundation
 import Observation
 import OpenVideoCore
+import OpenVideoNetwork
 
 /// Owns the background URLSession used for offline media and mirrors the
-/// persisted registry into observable state for the Downloads tab.
+/// persisted registry into observable state for the Downloads tab. It also
+/// drives server-side conversion jobs: creating them, polling their status,
+/// downloading the resulting artifact, acknowledging it, and canceling it.
 @MainActor
 @Observable
 public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
@@ -15,6 +18,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     private let repository: OfflineMediaRepository
     private var session: URLSession!
     private var persistedProgress: [String: Int64] = [:]
+    private var client: OpenVideoAPIClient?
+    private var pollingTasks: [String: Task<Void, Never>] = [:]
 
     public init(database: AppDatabase) {
         repository = OfflineMediaRepository(database: database)
@@ -29,24 +34,39 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         Task { await reconcileOrphanedDownloads() }
     }
 
+    // MARK: - Client wiring
+
+    /// Attaches the active server client. Conversion polling only runs while a
+    /// client is available; records stay intact across disconnects.
+    public func updateClient(_ client: OpenVideoAPIClient?) {
+        self.client = client
+        if client == nil {
+            for task in pollingTasks.values {
+                task.cancel()
+            }
+            pollingTasks.removeAll()
+        } else {
+            Task { await resumePendingJobs() }
+        }
+    }
+
     /// Background tasks do not survive a reinstall, and the system may drop
     /// them while the app is terminated. Anything still marked active without
     /// a live task becomes paused so the user can resume it deliberately.
+    /// Conversion jobs that are still queued or converting have no URLSession
+    /// task by design, so only artifact transfers are reconciled.
     public func reconcileOrphanedDownloads(activeTaskIDs: Set<String>? = nil) async {
         let ids: Set<String>
         if let activeTaskIDs {
             ids = activeTaskIDs
         } else {
-            ids = await withCheckedContinuation { continuation in
-                session.getAllTasks { tasks in
-                    continuation.resume(
-                        returning: Set(tasks.compactMap(\.taskDescription))
-                    )
-                }
-            }
+            ids = await currentTaskIDs()
         }
         refresh()
         for item in items where item.state.isActive && !ids.contains(item.id) {
+            if item.jobID != nil && item.serverStatus != DownloadJobStatus.ready.rawValue {
+                continue
+            }
             try? repository.updateState(id: item.id, state: .paused)
         }
         refresh()
@@ -67,7 +87,11 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         items.first { $0.id == id }
     }
 
+    // MARK: - Direct downloads
+
     public func enqueue(_ request: URLRequest, item: MediaItem) {
+        pollingTasks[item.id]?.cancel()
+        pollingTasks[item.id] = nil
         do {
             try repository.save(
                 OfflineMedia(
@@ -90,7 +114,177 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         refresh()
     }
 
+    // MARK: - Conversion jobs
+
+    /// Starts a server conversion for an asset that cannot be played locally.
+    public func startConversion(item: MediaItem, quality: DownloadQuality? = nil) async {
+        guard let client else {
+            lastError = "Connect to your server before converting media."
+            return
+        }
+
+        if let existing = try? repository.find(id: item.id) {
+            if existing.state == .completed || existing.state.isActive {
+                refresh()
+                return
+            }
+            if existing.state == .paused, existing.jobID != nil {
+                resumeJob(id: item.id)
+                return
+            }
+            if let jobID = existing.jobID,
+               existing.serverStatus == DownloadJobStatus.ready.rawValue,
+               existing.errorCode != "EXPIRED" {
+                do {
+                    try startArtifactDownload(id: item.id, jobID: jobID, resumeData: existing.resumeData)
+                } catch {
+                    lastError = error.localizedDescription
+                }
+                return
+            }
+            if let jobID = existing.jobID {
+                try? await client.cancelDownloadJob(id: jobID)
+            }
+        }
+
+        do {
+            try repository.save(
+                OfflineMedia(
+                    id: item.id,
+                    name: item.name,
+                    kind: item.kind,
+                    state: .queued,
+                    totalBytes: 0,
+                    durationSeconds: item.durationSeconds,
+                    jobProgress: 0
+                )
+            )
+            refresh()
+
+            let job = try await client.createDownloadJob(mediaID: item.id, quality: quality)
+            try repository.updateJob(id: item.id, job: job)
+            refresh()
+
+            if job.status == .ready {
+                try startArtifactDownload(id: item.id, jobID: job.id)
+            } else {
+                beginPolling(id: item.id)
+            }
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            try? repository.markFailed(
+                id: item.id,
+                message: message,
+                code: (error as? DownloadJobError)?.code
+            )
+            refresh()
+            lastError = message
+        }
+    }
+
+    /// Retries a failed conversion, reusing a still-ready artifact when the
+    /// failure happened during the download rather than during conversion.
+    public func retryConversion(id: String) async {
+        guard let record = try? repository.find(id: id) else { return }
+
+        if record.serverStatus == DownloadJobStatus.ready.rawValue,
+           record.errorCode != "EXPIRED",
+           let jobID = record.jobID {
+            do {
+                try startArtifactDownload(id: id, jobID: jobID, resumeData: record.resumeData)
+                return
+            } catch {
+                lastError = error.localizedDescription
+            }
+        }
+
+        if let jobID = record.jobID, let client {
+            try? await client.cancelDownloadJob(id: jobID)
+        }
+
+        let item = MediaItem(
+            id: record.id,
+            name: record.name,
+            path: "",
+            kind: record.kind,
+            sizeBytes: record.totalBytes > 0 ? record.totalBytes : nil,
+            durationSeconds: record.durationSeconds
+        )
+        await startConversion(item: item, quality: nil)
+    }
+
+    /// Resumes a paused conversion or its artifact download.
+    public func resumeJob(id: String) {
+        guard let record = try? repository.find(id: id) else { return }
+        if record.state == .failed {
+            Task { await retryConversion(id: id) }
+            return
+        }
+        if record.errorCode == "EXPIRED" {
+            Task { await retryConversion(id: id) }
+            return
+        }
+        if record.serverStatus == DownloadJobStatus.ready.rawValue, let jobID = record.jobID {
+            do {
+                try startArtifactDownload(id: id, jobID: jobID, resumeData: record.resumeData)
+            } catch {
+                lastError = error.localizedDescription
+            }
+            return
+        }
+        let resumedState: DownloadState = record.serverStatus == DownloadJobStatus.queued.rawValue
+            ? .queued
+            : .converting
+        try? repository.updateState(id: id, state: resumedState)
+        beginPolling(id: id)
+        refresh()
+    }
+
+    /// Resumes polling for every job that should still be making progress.
+    public func resumePendingJobs() async {
+        guard client != nil else { return }
+        refresh()
+        let active = await currentTaskIDs()
+
+        for item in items where item.jobID != nil {
+            switch item.state {
+            case .queued, .converting, .pending:
+                beginPolling(id: item.id)
+            case .downloading:
+                if !active.contains(item.id), let jobID = item.jobID {
+                    try? startArtifactDownload(id: item.id, jobID: jobID)
+                }
+            case .paused:
+                if item.serverStatus == DownloadJobStatus.ready.rawValue,
+                   item.errorCode != "EXPIRED",
+                   item.resumeData == nil,
+                   let jobID = item.jobID {
+                    try? startArtifactDownload(id: item.id, jobID: jobID)
+                }
+            case .completed:
+                if !item.acknowledged {
+                    await acknowledgeIfNeeded(id: item.id)
+                }
+            case .failed:
+                break
+            }
+        }
+    }
+
+    // MARK: - Pause, resume, delete
+
     public func pause(id: String) {
+        if let record = try? repository.find(id: id), record.jobID != nil {
+            pollingTasks[id]?.cancel()
+            pollingTasks[id] = nil
+            if record.state == .downloading || record.serverStatus == DownloadJobStatus.ready.rawValue {
+                cancelTasks(for: id, savingResumeData: true)
+            }
+            try? repository.updateState(id: id, state: .paused)
+            refresh()
+            return
+        }
+
         cancelTasks(for: id, savingResumeData: true)
         do {
             try repository.updateState(id: id, state: .paused)
@@ -101,6 +295,11 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     public func resume(id: String, request: URLRequest) {
+        if let record = try? repository.find(id: id), record.jobID != nil {
+            resumeJob(id: id)
+            return
+        }
+
         let resumeData = (try? repository.find(id: id))?.resumeData
         do {
             try repository.updateState(id: id, state: .downloading)
@@ -121,8 +320,18 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     public func delete(id: String) {
+        pollingTasks[id]?.cancel()
+        pollingTasks[id] = nil
+
+        let record = try? repository.find(id: id)
+        if let jobID = record?.jobID, record?.acknowledged == false, let client {
+            Task {
+                try? await client.cancelDownloadJob(id: jobID)
+            }
+        }
+
         cancelTasks(for: id, savingResumeData: false)
-        if let record = try? repository.find(id: id), let path = record.localPath {
+        if let path = record?.localPath {
             try? FileManager.default.removeItem(atPath: path)
         }
         do {
@@ -130,6 +339,99 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             refresh()
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Polling
+
+    private func beginPolling(id: String) {
+        pollingTasks[id]?.cancel()
+        pollingTasks[id] = Task { [weak self] in
+            await self?.poll(id: id)
+        }
+    }
+
+    private func poll(id: String) async {
+        var delay: Double = 2
+        while !Task.isCancelled {
+            guard let client else { return }
+            guard let record = try? repository.find(id: id), let jobID = record.jobID else {
+                return
+            }
+
+            do {
+                let job = try await client.downloadJob(id: jobID)
+                guard !Task.isCancelled else { return }
+                try? repository.updateJob(id: id, job: job)
+                refresh()
+
+                switch job.status {
+                case .ready:
+                    try? startArtifactDownload(id: id, jobID: jobID)
+                    return
+                case .failed, .canceled, .expired, .unknown:
+                    return
+                case .queued, .converting:
+                    break
+                }
+            } catch let error as DownloadJobError {
+                if error.status == 404 || error.isExpired || error.isUnsupportedMedia {
+                    try? repository.markFailed(
+                        id: id,
+                        message: error.localizedDescription,
+                        code: error.code
+                    )
+                    refresh()
+                    return
+                }
+            } catch {
+                // Transient network failure; keep polling with backoff.
+            }
+
+            try? await Task<Never, Never>.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            delay = min(delay * 1.5, 10)
+        }
+    }
+
+    private func startArtifactDownload(id: String, jobID: String, resumeData: Data? = nil) throws {
+        guard let client else { return }
+
+        let task: URLSessionDownloadTask
+        if let resumeData, !resumeData.isEmpty {
+            task = session.downloadTask(withResumeData: resumeData)
+            try? repository.clearResumeData(id: id)
+        } else {
+            let request = try client.downloadJobFileRequest(id: jobID)
+            task = session.downloadTask(with: request)
+        }
+        try repository.updateState(id: id, state: .downloading)
+        task.taskDescription = id
+        task.resume()
+        refresh()
+    }
+
+    private func acknowledgeIfNeeded(id: String) async {
+        guard let record = try? repository.find(id: id),
+              record.state == .completed,
+              let jobID = record.jobID,
+              !record.acknowledged,
+              let client else {
+            return
+        }
+        do {
+            try await client.acknowledgeDownloadJob(id: jobID)
+            try? repository.markAcknowledged(id: id)
+            refresh()
+        } catch {
+            // The acknowledgment is retried the next time the app becomes active.
+        }
+    }
+
+    private func currentTaskIDs() async -> Set<String> {
+        await withCheckedContinuation { continuation in
+            session.getAllTasks { tasks in
+                continuation.resume(returning: Set(tasks.compactMap(\.taskDescription)))
+            }
         }
     }
 
@@ -181,11 +483,13 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     private func applyProgress(id: String, written: Int64, expected: Int64) {
         if let index = items.firstIndex(where: { $0.id == id }) {
-            items[index].downloadedBytes = written
-            if expected > 0 {
-                items[index].totalBytes = expected
+            if items[index].state == .downloading || items[index].state == .pending {
+                items[index].downloadedBytes = written
+                if expected > 0 {
+                    items[index].totalBytes = expected
+                }
+                items[index].state = .downloading
             }
-            items[index].state = .downloading
         }
         let marker = persistedProgress[id] ?? 0
         if written - marker >= 1_000_000 || expected == written {
@@ -203,18 +507,34 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         do {
             let existing = try repository.find(id: id)
             let displayName = existing?.name ?? downloadTask.response?.suggestedFilename ?? "media"
-            let destination = try OfflineStorage.destination(for: id, name: displayName)
+            let extensionName = existing?.artifactExtension
+                ?? (displayName as NSString).pathExtension
+            let baseName = (displayName as NSString).deletingPathExtension
+            let fileName = extensionName.isEmpty ? displayName : "\(baseName).\(extensionName)"
+            let destination = try OfflineStorage.destination(for: id, name: fileName)
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: location, to: destination)
             OfflineStorage.excludeFromBackup(destination)
             let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
             let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-            try repository.markCompleted(id: id, localPath: destination.path, totalBytes: size)
+
+            let expectedSize = existing?.jobID != nil ? (existing?.totalBytes ?? 0) : 0
+            if expectedSize > 0, size != expectedSize {
+                try? FileManager.default.removeItem(at: destination)
+                try repository.markFailed(
+                    id: id,
+                    message: "The downloaded file did not match the size the server reported.",
+                    code: "SIZE_MISMATCH"
+                )
+            } else {
+                try repository.markCompleted(id: id, localPath: destination.path, totalBytes: size)
+            }
         } catch {
             try? repository.markFailed(id: id, message: error.localizedDescription)
         }
         Task { @MainActor [weak self] in
             self?.refresh()
+            await self?.acknowledgeIfNeeded(id: id)
         }
     }
 
@@ -232,6 +552,43 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             return
         }
+
+        let status = (task.response as? HTTPURLResponse)?.statusCode
+        switch status {
+        case 409:
+            try? repository.clearResumeData(id: id)
+            try? repository.updateState(id: id, state: .converting)
+            Task { @MainActor [weak self] in
+                self?.beginPolling(id: id)
+                self?.refresh()
+            }
+            return
+        case 410:
+            try? repository.markFailed(
+                id: id,
+                message: "The converted file is no longer available. Retry the conversion.",
+                code: "EXPIRED",
+                serverStatus: DownloadJobStatus.expired.rawValue
+            )
+            Task { @MainActor [weak self] in
+                self?.refresh()
+            }
+            return
+        case 416:
+            try? repository.clearResumeData(id: id)
+            try? repository.markFailed(
+                id: id,
+                message: "The download could not be resumed. Retry to download it again.",
+                code: "RANGE_INVALID"
+            )
+            Task { @MainActor [weak self] in
+                self?.refresh()
+            }
+            return
+        default:
+            break
+        }
+
         if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
             try? repository.saveResumeData(id: id, data: data)
         }

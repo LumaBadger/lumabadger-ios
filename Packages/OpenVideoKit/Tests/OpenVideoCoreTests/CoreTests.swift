@@ -80,6 +80,15 @@ final class OfflineMediaTests: XCTestCase {
         )
         XCTAssertEqual(completed.playableLocalURL, url)
 
+        let unsupported = OfflineMedia(
+            id: "unsupported",
+            name: "Movie.mkv",
+            kind: .video,
+            state: .completed,
+            localPath: url.path
+        )
+        XCTAssertNil(unsupported.playableLocalURL)
+
         let downloading = OfflineMedia(
             id: "downloading",
             name: "Movie.mp4",

@@ -81,6 +81,18 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v7_add_download_job_fields") { db in
+            try db.alter(table: "offline_media") { table in
+                table.add(column: "job_id", .text)
+                table.add(column: "server_status", .text)
+                table.add(column: "job_progress", .double)
+                table.add(column: "expires_at", .double)
+                table.add(column: "error_code", .text)
+                table.add(column: "acknowledged", .boolean).notNull().defaults(to: false)
+                table.add(column: "artifact_extension", .text)
+            }
+        }
+
         return migrator
     }
 }

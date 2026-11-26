@@ -29,6 +29,7 @@ let package = Package(
             name: "OpenVideoStorage",
             dependencies: [
                 "OpenVideoCore",
+                "OpenVideoNetwork",
                 .product(name: "GRDB", package: "GRDB.swift")
             ]
         ),
