@@ -1,6 +1,6 @@
 # AGENTS.md — Guidelines for AI Coding Agents (`openvideo-ios`)
 
-This repository contains the native iOS and iPadOS client for **OpenVideo**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to an OpenVideo Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, plays video full screen in any orientation, presents images full screen, plays audio via AVFoundation, shows unplayed and in-progress state directly in the browser, downloads original media for offline playback, and supports voluntary tips via StoreKit 2.
+This repository contains the native iOS and iPadOS client for **OpenVideo**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to an OpenVideo Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, plays video full screen in any orientation, presents images full screen, plays audio via AVFoundation, shows unplayed and in-progress state directly in the browser, downloads original media for offline playback, requests server-side conversion for unsupported media when the server advertises the capability, and supports voluntary tips via StoreKit 2.
 
 ---
 
@@ -12,7 +12,7 @@ This repository contains the native iOS and iPadOS client for **OpenVideo**, an 
    - UI layer and view models bound to `@MainActor`.
    - Models crossing actor boundaries must conform to `Sendable`.
    - Use structured concurrency (`async`/`await`, `TaskGroup`, `AsyncStream`); avoid unstructured `Task { }` unless attaching to a SwiftUI view lifecycle `.task`.
-4. **Codec Strategy (Server Does the Heavy Lifting):** Do not pull in bulky third-party software decoders (like VLCKit, FFmpegKit, or MobileVLCKit) into the client. AVFoundation natively handles MP4, M4V, MOV, H.264, HEVC, AAC, MP3, ALAC, WAV, and WebVTT. Incompatible formats (MKV, AVI, WMV, FLAC, Opus) are transcoded or remuxed to HLS / MP4 on the fly by the OpenVideo server. The client should remain lightweight and rely on Apple frameworks.
+4. **Codec Strategy (Server Does the Heavy Lifting):** Do not pull in bulky third-party software decoders (like VLCKit, FFmpegKit, or MobileVLCKit) into the client. AVFoundation natively handles MP4, M4V, MOV, H.264, HEVC, AAC, MP3, ALAC, WAV, and WebVTT. Incompatible formats (MKV, AVI, WMV, FLAC, Opus) are transcoded or remuxed to HLS / MP4 on the fly by the OpenVideo server. For offline use, request the server's conversion-and-download job instead of adding a decoder. The client should remain lightweight and rely on Apple frameworks.
 5. **Zero Feature Gating:** StoreKit 2 tips are 100% voluntary. No streaming, downloading, transcoding, or audio playback features may be gated behind a tip.
 6. **Fix Server Issues in the Server:** If a problem appears to be explicitly a server issue (for example, an incorrect `Content-Type`, status code, range response, transcoding output, or missing API field), do not mask it with a client workaround. Report the problem and the specific server change required instead. Implement client-side changes only for client defects or when the user explicitly asks for a client workaround.
 7. **Stop Before Workarounds for Missing Server Capability:** When a requested behavior cannot be implemented correctly with the current server API, stop before changing code. State the current API behavior, the missing capability, and the server change required, then wait for direction. In particular:
@@ -52,8 +52,11 @@ xcodebuild build \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath .build/DerivedData
 
-# 3. If xcodebuild cannot resolve packages in a restricted environment,
-#    compile the package (including UIKit-only UI) for the simulator.
+# 3. If xcodebuild fails with "sandbox-exec: sandbox_apply: Operation not
+#    permitted", the command is running inside a sandbox that denies nested
+#    sandbox creation. Run the xcodebuild command from Terminal.app or Xcode.
+#    In a restricted agent environment, compile the package (including
+#    UIKit-only UI) for the simulator instead.
 (cd Packages/OpenVideoKit && \
   SDK=$(xcrun --sdk iphonesimulator --show-sdk-path) && \
   swift build --disable-sandbox --triple arm64-apple-ios17.0-simulator \
@@ -62,6 +65,8 @@ xcodebuild build \
 # The Xcode scheme has no app/UI test target; package tests are the
 # automated test suite. Do not claim xcodebuild test covers UI behavior.
 ```
+
+Do not change `xcode-select`, developer settings, or sandbox policy to work around a nested-sandbox denial. Use Terminal.app, Xcode, or a macOS CI runner for app-level `xcodebuild`.
 
 ## 3. Repository & Package Layout
 
@@ -80,9 +85,9 @@ openvideo-ios/
     └── OpenVideoKit/            # Core Local Swift Package containing domain modules
         ├── Package.swift
         ├── Sources/
-        │   ├── OpenVideoCore/   # Pure domain models (Media, Source, PlaybackSession, history, Sendable types)
-        │   ├── OpenVideoNetwork/# APIClient, Bonjour discovery, DTOs
-        │   ├── OpenVideoStorage/# GRDB SQLite migrations, downloads, bookmarks, token store
+        │   ├── OpenVideoCore/   # Domain models (Media, Source, PlaybackSession, DownloadJob, Sendable types)
+        │   ├── OpenVideoNetwork/# APIClient, Bonjour discovery, download job DTOs
+        │   ├── OpenVideoStorage/# GRDB migrations, downloads, conversion jobs, bookmarks, tokens
         │   ├── OpenVideoPlayer/ # PlaybackController, NowPlayingController, WebVTT parsing
         │   └── OpenVideoUI/     # SwiftUI tabs, browser, players, settings, tip jar, view models
         └── Tests/
@@ -136,14 +141,21 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
       }
   }
 
-- The current schema also includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data).
+- The current schema also includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data, conversion job id/status/progress/expiry/error/acknowledgment/artifact extension).
 - Use parameterized queries or GRDB's query builder. In tests, initialize SQLite using in-memory databases (DatabaseQueue()).
 
-### 4.5 Offline Downloads
+### 4.5 Offline Downloads & Conversion Jobs
 
 - Use URLSessionConfiguration.background(withIdentifier: "org.openvideo.downloads").
 - Save completed media files into the application’s Application Support/Downloads/ directory (not Caches/ or temporary folders that iOS can purge).
-- Downloads store the server's original file; offline playback still depends on AVFoundation supporting the source container and codecs.
+- Direct downloads store the server's original file; offline playback still depends on AVFoundation supporting the source container and codecs.
+- For unsupported containers, use server-side conversion only when `ServerInfo.supportsDownloadJobs` is true. That requires `capability_version >= 4` and the `download_jobs` capability. Do not add third-party decoders or pretend an unplayable file is playable.
+- Conversion flow: `POST /api/v1/downloads` creates a job (`202`) or reuses a ready one (`200`); poll `GET /api/v1/downloads/{job_id}`; download `GET /api/v1/downloads/{job_id}/file`; acknowledge with `POST /api/v1/downloads/{job_id}/acknowledge`; cancel with `DELETE /api/v1/downloads/{job_id}`.
+- Poll every 2 seconds and back off to 10 seconds. Handle `409` by resuming polling, `410` as expired and offer a fresh conversion, and `416` by restarting the artifact transfer.
+- Map streaming quality to conversion quality: Original omits the quality field, 1080p sends `high`, and 720p sends `medium`.
+- The artifact may have a different extension than the source. Persist `artifact_extension` and gate playback on the final extension.
+- Persist job id, server status, job progress, expiry, error code, and acknowledgment in `offline_media` (schema v7). Acknowledge only after the artifact is moved into place and its size is verified.
+- Surface server limits: `415` unsupported media, `422` invalid request, `429` queue or device limit with `Retry-After`, and `503` FFmpeg or disk unavailable.
 - Mark downloaded files with URLResourceValues.isExcludedFromBackupKey = true to respect Apple storage guidelines.
 
 ### 4.6 StoreKit 2 Guidelines
@@ -161,6 +173,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 1. Fast Headless Tests:
    - Run `swift test` from `Packages/OpenVideoKit`. API client tests must use custom `URLProtocol` mocks to simulate server responses and errors (404, 403, 500) without real network calls.
    - Persistence tests must run in-memory via GRDB.
+   - Conversion tests must cover capability gating, job decoding/error mapping, polling transitions, Range resume, size verification, acknowledgment, cancellation, and expired-job retry without real network calls.
    - Test playback resume calculation logic:
      - Under 30 seconds -> resume position = 0
      - 30s to 90% duration -> resume offered

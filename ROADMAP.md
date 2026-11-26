@@ -142,6 +142,7 @@ xcodebuild archive \
 
 - [ ] Establish a crash and feedback loop through App Store Connect and TestFlight; optionally add MetricKit.
 - [ ] Define the minimum supported OpenVideo Server version.
+- [x] Document conversion-and-download compatibility (`capability_version >= 4` plus the `download_jobs` capability).
 - [ ] Document client/server API compatibility expectations.
 - [ ] Create a release checklist covering signing, version, privacy, screenshots, IAP, review notes, TestFlight, and phased release.
 - [ ] Create a hotfix and rollback playbook.

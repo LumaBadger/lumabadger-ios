@@ -1,6 +1,6 @@
 # OpenVideo iOS Client (`openvideo-ios`)
 
-A modern, native iOS and iPadOS client application written in Swift and SwiftUI for the OpenVideo ecosystem. Built to recreate the speed, simplicity, and direct file browsing of Air Video HD, with native full-screen video and image viewing, background audio streaming, offline downloads, in-browser watch progress, and developer support via StoreKit 2 tips.
+A modern, native iOS and iPadOS client application written in Swift and SwiftUI for the OpenVideo ecosystem. Built to recreate the speed, simplicity, and direct file browsing of Air Video HD, with native full-screen video and image viewing, background audio streaming, offline downloads with server-side conversion for unsupported formats, in-browser watch progress, and developer support via StoreKit 2 tips.
 
 ---
 
@@ -11,7 +11,7 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 - **Universal Player:** Seamlessly play portrait (9:16 mobile videos), landscape (16:9 films/TV), square (1:1), and arbitrary aspect ratios with proper letterboxing/pillarboxing.
 - **Full-Screen Image Viewer:** Open images in a native full-screen cover with pinch-to-zoom, paging between images in the folder, and save-to-Photos.
 - **Native AVPlayer Controls:** Utilize Apple’s AVFoundation framework for butter-smooth scrubbing, AirPlay 2, Picture-in-Picture (PiP), and native WebVTT subtitle support.
-- **Audio & Offline Support:** Stream music/audio files with background audio playback and Lock Screen controls; download original media files for offline playback when AVFoundation supports their container and codecs.
+- **Audio & Offline Support:** Stream music/audio files with background audio playback and Lock Screen controls; download original media files when AVFoundation supports them, or ask a capable server to convert unsupported containers for offline playback.
 - **Progress at a Glance:** Browse marks videos that have never been played and shows a thumbnail progress bar for partially watched videos, so a separate History tab is unnecessary.
 - **Zero Paywalls:** All streaming and utility features are 100% free and open source. Includes optional "Buy Me a Coffee" tips via StoreKit 2.
 
@@ -25,8 +25,8 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 | **Media Playback** | `AVFoundation` (`AVPlayer`, `AVPlayerLayer`) | Hardware decoding, low battery usage, AirPlay, PiP |
 | **Networking** | `URLSession` + `async`/`await` | Native asynchronous REST operations and byte transfers |
 | **Local Discovery** | `Network.framework` (`NWBrowser`) | Native, robust Bonjour/mDNS service discovery |
-| **Offline Storage** | `URLSessionConfiguration.background` + Application Support files | Background downloads resilient to app suspension |
-| **Local State** | `GRDB.swift` (SQLite `DatabaseQueue`) | Saved servers, watch-progress cache, and offline registry |
+| **Offline Storage** | `URLSessionConfiguration.background` + Application Support files | Background downloads and server-converted artifacts resilient to app suspension |
+| **Local State** | `GRDB.swift` (SQLite `DatabaseQueue`) | Saved servers, watch-progress cache, offline registry, and conversion job state |
 | **Monetization** | `StoreKit 2` | Consumable tipping tokens ("Buy a Coffee", "Year of Coffee") |
 
 ---
@@ -42,7 +42,7 @@ The app adopts an **MVVM + Service Layer** pattern:
 |  ├── FileBrowserView (Folder drill-down, thumbnails, progress badges)    |
 |  ├── VideoPlayerView (Full-screen AVPlayerLayer, 9:16 / 16:9)            |
 |  ├── AudioPlayerView (Now Playing, lock screen controls)                 |
-|  ├── DownloadsTabView (Offline transfers, storage usage)                 |
+|  ├── DownloadsTabView (Offline transfers, conversion progress, storage)  |
 |  ├── SettingsTabView (Connection, quality, cache, history, tips)         |
 |  ├── ImageViewerView (Image browsing)                                    |
 |  └── TipJarView (StoreKit 2 voluntary contribution sheet)                |
@@ -54,16 +54,16 @@ The app adopts an **MVVM + Service Layer** pattern:
 |  ├── AppEnvironment (Active server, pairing tokens, Bonjour listener)    |
 |  ├── BrowseViewModel (Folder pagination, listings, history/progress)     |
 |  ├── PlaybackController (Direct vs HLS negotiation, heartbeat)           |
-|  ├── DownloadManager (Background URLSession, pause/resume)               |
+|  ├── DownloadManager (Background transfers, conversion jobs, pause/resume)|
 |  └── TipStore (StoreKit 2 product loader, transaction verification)      |
 +--------------------------------------------------------------------------+
                                      |
                                      v
 +--------------------------------------------------------------------------+
 | Services & Infrastructure                                                |
-|  ├── OpenVideoAPIClient (REST contracts, JSON decoding, auth headers)    |
+|  ├── OpenVideoAPIClient (REST contracts, conversion jobs, auth headers)  |
 |  ├── ThumbnailCache / LocalCacheViewModel (Thumbnail + network cache)    |
-|  └── OfflineMediaRepository / OfflineStorage (Application Support files) |
+|  └── OfflineMediaRepository / OfflineStorage (job state, local files)    |
 +--------------------------------------------------------------------------+
 ```
 
@@ -99,7 +99,20 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 
 ---
 
-## 6. StoreKit 2 Voluntary Contributions
+## 6. Offline Downloads & Server Conversion
+
+- **Direct downloads:** When AVFoundation can play the source container, the client downloads the server's original file.
+- **Server conversion:** When the source is not playable locally (for example MKV, AVI, or WMV), the client asks the server to convert it if the server advertises `download_jobs` with `capability_version >= 4`. Otherwise the item is shown as "Not Available Offline."
+- **Quality:** The streaming quality setting maps to conversion quality: Original lets the server choose (remuxing when possible), 1080p requests high, and 720p requests medium.
+- **Job lifecycle:** `POST /api/v1/downloads` creates a job or reuses a ready one. The client polls `GET /api/v1/downloads/{job_id}` every 2 seconds, backing off to 10 seconds, through `queued`, `converting`, `ready`, `failed`, `canceled`, and `expired`.
+- **Artifact transfer:** Once ready, the client downloads `GET /api/v1/downloads/{job_id}/file`, resumes with Range requests when possible, verifies the reported size, moves the artifact into Application Support/Downloads, and sends `POST /api/v1/downloads/{job_id}/acknowledge`.
+- **Cleanup and retries:** Canceling or deleting a job calls `DELETE /api/v1/downloads/{job_id}`. A `410` or expired job is marked failed and offers a fresh conversion; `409` returns to polling; `416` restarts the transfer.
+- **Server limits:** `415` unsupported media, `422` invalid request, `429` queue or device limit with `Retry-After`, and `503` FFmpeg or disk unavailable are surfaced with the server's message.
+- **Local registry:** `offline_media` stores the job id, server status, conversion progress, expiry, error code, acknowledgment flag, and artifact extension. Converted files are only offered for playback when their final extension is AVFoundation-compatible.
+
+---
+
+## 7. StoreKit 2 Voluntary Contributions
 
 To support open-source development without restricting features:
 - Products:
@@ -110,7 +123,7 @@ To support open-source development without restricting features:
 
 ---
 
-## 7. App Navigation Structure
+## 8. App Navigation Structure
 
 ```
 TabView
@@ -120,7 +133,7 @@ TabView
 │   ├── Source Directory List (Movies, Home Videos, Audio)
 │   └── Folder / File Grid View (Async thumbnails, unplayed badges, progress bars)
 ├── Tab 2: "Downloads"
-│   └── Offline media manager (storage usage bar, play offline, delete)
+│   └── Offline media manager (conversion progress, storage usage, play, delete)
 └── Tab 3: "Settings"
     ├── Streaming quality preferences (Original, 1080p, 720p)
     ├── Connection details, saved servers, and cache management
