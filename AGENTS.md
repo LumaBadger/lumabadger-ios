@@ -15,6 +15,11 @@ This repository contains the native iOS and iPadOS client for **OpenVideo**, an 
 4. **Codec Strategy (Server Does the Heavy Lifting):** Do not pull in bulky third-party software decoders (like VLCKit, FFmpegKit, or MobileVLCKit) into the client. AVFoundation natively handles MP4, M4V, MOV, H.264, HEVC, AAC, MP3, ALAC, WAV, and WebVTT. Incompatible formats (MKV, AVI, WMV, FLAC, Opus) are transcoded or remuxed to HLS / MP4 on the fly by the OpenVideo server. The client should remain lightweight and rely on Apple frameworks.
 5. **Zero Feature Gating:** StoreKit 2 tips are 100% voluntary. No streaming, downloading, transcoding, or audio playback features may be gated behind a tip.
 6. **Fix Server Issues in the Server:** If a problem appears to be explicitly a server issue (for example, an incorrect `Content-Type`, status code, range response, transcoding output, or missing API field), do not mask it with a client workaround. Report the problem and the specific server change required instead. Implement client-side changes only for client defects or when the user explicitly asks for a client workaround.
+7. **Stop Before Workarounds for Missing Server Capability:** When a requested behavior cannot be implemented correctly with the current server API, stop before changing code. State the current API behavior, the missing capability, and the server change required, then wait for direction. In particular:
+   - Do not emulate server-owned shared state (watch history and progress, playlists, favorites, metadata, playback sessions) with local shadow state such as timestamps, tombstones, blocklists, or cached copies. A local-only substitute is allowed only when the user explicitly requests a local-only feature and accepts its limitations.
+   - Treat every clear, delete, or reset action as server-wide or shared-scope unless the server API proves otherwise. Do not narrow or otherwise change the meaning of a destructive action in the client without explicit approval.
+   - Treat a workaround that changes user-visible scope or behavior as a product decision: ask first; do not implement it and explain afterward.
+   - If the server repository or API contract cannot be inspected, report that limitation instead of guessing at scope or inventing an endpoint.
 
 ---
 
