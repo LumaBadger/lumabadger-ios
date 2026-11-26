@@ -75,6 +75,13 @@ public struct ServerSwitcherView: View {
                                 }
                             }
                         }
+
+                        if app.isConnected, app.activeServer?.id == bookmark.id {
+                            Button("Disconnect", role: .destructive) {
+                                app.disconnect()
+                                dismiss()
+                            }
+                        }
                     }
                 }
 
@@ -83,13 +90,6 @@ public struct ServerSwitcherView: View {
                         showingManualEntry = true
                     } label: {
                         Label("Add Another Server", systemImage: "plus.circle")
-                    }
-
-                    if app.isConnected {
-                        Button("Disconnect", role: .destructive) {
-                            app.disconnect()
-                            dismiss()
-                        }
                     }
                 }
 
