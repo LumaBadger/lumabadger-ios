@@ -2,6 +2,9 @@ import SwiftUI
 import OpenVideoUI
 
 struct RootTabView: View {
+    @Environment(AppEnvironment.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         TabView {
             BrowseTabView()
@@ -18,6 +21,13 @@ struct RootTabView: View {
                 .tabItem {
                     Label("Settings", systemImage: "gearshape")
                 }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task {
+                await app.downloads?.reconcileOrphanedDownloads()
+                await app.downloads?.resumePendingJobs()
+            }
         }
     }
 }

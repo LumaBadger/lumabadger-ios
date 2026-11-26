@@ -42,7 +42,9 @@ public struct DownloadsTabView: View {
                 } else if items.isEmpty {
                     EmptyStateView(
                         title: "No Downloads",
-                        message: "Use the download button on a media item to save it for offline playback. Downloads keep the server's original file, so formats AVFoundation cannot open are not available offline.",
+                        message: app.supportsDownloadJobs
+                            ? "Use the download button on a media item to save it for offline playback. Formats this device cannot play are converted by your server first."
+                            : "Use the download button on a media item to save it for offline playback. Downloads keep the server's original file, so formats AVFoundation cannot open are not available offline.",
                         systemImage: "arrow.down.circle"
                     )
                 } else {
@@ -50,7 +52,11 @@ public struct DownloadsTabView: View {
                         Section {
                             storageSummary
                         } footer: {
-                            Text("Downloads keep the server's original file. Formats AVFoundation cannot open require server transcoding and are not available offline.")
+                            Text(
+                                app.supportsDownloadJobs
+                                    ? "Your server converts media this device cannot play, then downloads the converted file."
+                                    : "Downloads keep the server's original file. Formats AVFoundation cannot open require server transcoding and are not available offline."
+                            )
                         }
 
                         Section("Offline Media") {
@@ -91,11 +97,15 @@ public struct DownloadsTabView: View {
                 }
                 Button("Cancel", role: .cancel) { pendingDelete = nil }
             } message: { item in
-                Text("The downloaded file will be removed from this device.")
+                Text(
+                    item.isServerJob
+                        ? "The downloaded file and its server conversion will be removed."
+                        : "The downloaded file will be removed from this device."
+                )
             }
         }
         .fullScreenCover(item: playingVideo) { item in
-            if let url = item.localURL {
+            if let url = item.playableLocalURL {
                 VideoPlayerView(
                     mediaID: item.id,
                     title: item.name,
@@ -106,7 +116,7 @@ public struct DownloadsTabView: View {
             }
         }
         .sheet(item: playingAudio) { item in
-            if let url = item.localURL {
+            if let url = item.playableLocalURL {
                 AudioPlayerView(
                     mediaID: item.id,
                     title: item.name,
@@ -189,27 +199,38 @@ public struct DownloadsTabView: View {
         switch item.state {
         case .completed:
             return item.kind == .audio ? "waveform.circle.fill" : "play.rectangle.fill"
+        case .queued, .converting:
+            return "arrow.triangle.2.circlepath.circle.fill"
+        case .pending:
+            return item.isServerJob ? "clock.arrow.circlepath" : "clock.fill"
         case .failed:
             return "exclamationmark.triangle.fill"
         case .paused:
             return "pause.circle.fill"
-        default:
+        case .downloading:
             return "arrow.down.circle.fill"
         }
     }
 
     private func statusText(for item: OfflineMedia) -> String {
         switch item.state {
+        case .queued:
+            return "Waiting for server…"
+        case .converting:
+            return "Converting \(Int(item.progress * 100))%"
         case .pending:
-            return "Waiting…"
+            return item.isServerJob ? "Ready to download" : "Waiting…"
         case .downloading:
             return "Downloading \(Int(item.progress * 100))%"
         case .paused:
-            return "Paused"
+            return item.isServerJob ? "Conversion paused" : "Paused"
         case .completed:
             return item.supportsOfflinePlayback ? "Downloaded" : "Downloaded · unsupported format"
         case .failed:
-            return "Failed"
+            if item.errorCode == "EXPIRED" {
+                return "Conversion expired"
+            }
+            return item.isServerJob ? "Conversion failed" : "Failed"
         }
     }
 
@@ -217,14 +238,16 @@ public struct DownloadsTabView: View {
     private func controls(for item: OfflineMedia) -> some View {
         switch item.state {
         case .completed:
-            Button {
-                playingItem = item
-            } label: {
-                Image(systemName: "play.circle.fill")
-                    .font(.title2)
+            if item.playableLocalURL != nil {
+                Button {
+                    playingItem = item
+                } label: {
+                    Image(systemName: "play.circle.fill")
+                        .font(.title2)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Play \(item.name) offline")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Play \(item.name) offline")
         case .downloading, .pending:
             Button {
                 manager?.pause(id: item.id)
@@ -234,6 +257,15 @@ public struct DownloadsTabView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Pause download")
+        case .queued, .converting:
+            Button {
+                manager?.pause(id: item.id)
+            } label: {
+                Image(systemName: "pause.circle")
+                    .font(.title2)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Pause conversion")
         case .paused, .failed:
             Button {
                 resume(item)
@@ -242,12 +274,20 @@ public struct DownloadsTabView: View {
                     .font(.title2)
             }
             .buttonStyle(.borderless)
-            .disabled(app.client == nil || !item.supportsOfflinePlayback)
-            .accessibilityLabel(item.supportsOfflinePlayback ? "Resume download" : "Format not supported offline")
+            .disabled(app.client == nil || (!item.isServerJob && !item.supportsOfflinePlayback))
+            .accessibilityLabel(
+                item.isServerJob
+                    ? "Resume conversion"
+                    : item.supportsOfflinePlayback ? "Resume download" : "Format not supported offline"
+            )
         }
     }
 
     private func resume(_ item: OfflineMedia) {
+        if item.isServerJob {
+            manager?.resumeJob(id: item.id)
+            return
+        }
         guard let client = app.client else { return }
         do {
             let request = try client.downloadRequest(mediaID: item.id)

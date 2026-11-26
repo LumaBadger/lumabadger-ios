@@ -121,6 +121,12 @@ public final class AppEnvironment {
         serverInfo?.supports(capability) ?? false
     }
 
+    /// Whether the connected server can convert incompatible media for
+    /// offline playback.
+    public var supportsDownloadJobs: Bool {
+        serverInfo?.supportsDownloadJobs ?? false
+    }
+
     /// Increments when server-side watch history changes outside the History
     /// tab, so that tab can reload when the user returns to it.
     public func notifyHistoryChanged() {
@@ -234,6 +240,7 @@ public final class AppEnvironment {
                 try? repository?.save(bookmark)
             }
             self.client = client
+            downloads?.updateClient(client)
             self.serverInfo = info
             self.activeServer = bookmark
             self.needsRePairing = false
@@ -242,6 +249,7 @@ public final class AppEnvironment {
             reloadBookmarks()
         } catch {
             client = nil
+            downloads?.updateClient(nil)
             serverInfo = nil
             if let apiError = error as? APIError, apiError.isUnauthorized {
                 activeServer = bookmark
@@ -269,6 +277,7 @@ public final class AppEnvironment {
 
     public func disconnect() {
         client = nil
+        downloads?.updateClient(nil)
         serverInfo = nil
         activeServer = nil
         needsRePairing = false
@@ -289,6 +298,7 @@ public final class AppEnvironment {
     private func handleUnauthorized() {
         guard isConnected else { return }
         client = nil
+        downloads?.updateClient(nil)
         serverInfo = nil
         needsRePairing = true
         let message = "This server no longer accepts the saved pairing. Re-pair to continue."
@@ -343,6 +353,7 @@ public final class AppEnvironment {
             configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
         )
         self.client = client
+        downloads?.updateClient(client)
         serverInfo = try? await client.serverInfo()
         activeServer = bookmark
         needsRePairing = false
@@ -372,6 +383,7 @@ public final class AppEnvironment {
             configuration: APIConfiguration(baseURL: updated.baseURL, token: response.clientToken)
         )
         self.client = client
+        downloads?.updateClient(client)
         serverInfo = try? await client.serverInfo()
         activeServer = updated
         needsRePairing = false

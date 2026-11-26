@@ -239,23 +239,89 @@ public struct FileBrowserView: View {
 
     @ViewBuilder
     private func downloadAction(for item: MediaItem) -> some View {
-        let downloaded = app.downloads?.record(for: item.id)?.state == .completed
+        let record = app.downloads?.record(for: item.id)
+        let downloaded = record?.state == .completed
+        let converting = record?.state.isConverting == true
+        let downloading = record?.state == .downloading
+        let failedConversion = record?.jobID != nil && record?.state == .failed
+        let pausedConversion = record?.jobID != nil && record?.state == .paused
+        let pendingConversion = record?.jobID != nil && record?.state == .pending
         let supported = item.supportsOfflinePlayback
+        let canConvert = !supported && app.supportsDownloadJobs
+
         Button {
-            if supported {
+            if downloaded || downloading { return }
+            if converting {
+                downloadError = "\(item.name) is already being converted."
+            } else if supported {
                 startDownload(item)
+            } else if canConvert {
+                startConversion(item)
             } else {
                 downloadError = "This server downloads the original file. "
                     + "\(item.name) is not in an AVFoundation-compatible container, so it cannot be played offline without server transcoding."
             }
         } label: {
             Label(
-                downloaded ? "Downloaded" : (supported ? "Download" : "Not Available Offline"),
-                systemImage: downloaded ? "checkmark.circle" : (supported ? "arrow.down.circle" : "xmark.circle")
+                downloaded
+                    ? "Downloaded"
+                    : converting
+                        ? "Converting…"
+                        : downloading
+                            ? "Downloading…"
+                            : failedConversion
+                                ? "Retry Conversion"
+                                : pausedConversion
+                                    ? "Resume Conversion"
+                                    : pendingConversion
+                                        ? "Download Converted"
+                                        : supported
+                                            ? "Download"
+                                            : canConvert ? "Convert & Download" : "Not Available Offline",
+                systemImage: downloaded
+                    ? "checkmark.circle"
+                    : converting
+                        ? "arrow.triangle.2.circlepath"
+                        : downloading
+                            ? "arrow.down.circle"
+                            : failedConversion
+                                ? "arrow.clockwise.circle"
+                                : pausedConversion
+                                    ? "play.circle"
+                                    : pendingConversion
+                                        ? "arrow.down.circle"
+                                        : supported ? "arrow.down.circle" : "xmark.circle"
             )
         }
-        .tint(supported ? .blue : .orange)
-        .disabled(downloaded)
+        .tint(downloaded ? .green : (supported || canConvert ? .blue : .orange))
+        .disabled(downloaded || converting || downloading)
+    }
+
+    private var conversionQuality: DownloadQuality? {
+        switch quality {
+        case .original: nil
+        case .p1080: .high
+        case .p720: .medium
+        }
+    }
+
+    private func startConversion(_ item: MediaItem) {
+        guard let manager = app.downloads else {
+            downloadError = "Offline storage is unavailable on this device."
+            return
+        }
+        Task {
+            if let record = manager.record(for: item.id),
+               record.serverStatus == DownloadJobStatus.ready.rawValue {
+                await manager.retryConversion(id: item.id)
+            } else {
+                await manager.startConversion(item: item, quality: conversionQuality)
+            }
+            if let message = manager.lastError {
+                downloadError = message
+                manager.lastError = nil
+            }
+        }
     }
 
     private func startDownload(_ item: MediaItem) {
