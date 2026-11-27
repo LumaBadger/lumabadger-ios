@@ -57,6 +57,15 @@ public struct OpenVideoAPIClient: Sendable {
         try await send(try request("GET", path: "api/v1/server/info"), as: ServerInfo.self)
     }
 
+    /// Fetches the endpoints advertised by the server. Older servers that do
+    /// not implement this endpoint return 404; callers can ignore that error.
+    public func serverEndpoints() async throws -> ServerEndpointsResponse {
+        try await send(
+            try request("GET", path: "api/v1/server/endpoints"),
+            as: ServerEndpointsResponse.self
+        )
+    }
+
     public func pair(pin: String, deviceName: String) async throws -> PairResponse {
         let body = try makeEncoder().encode(PairRequest(pin: pin, deviceName: deviceName))
         var request = try request("POST", path: "api/v1/auth/pair", body: body)

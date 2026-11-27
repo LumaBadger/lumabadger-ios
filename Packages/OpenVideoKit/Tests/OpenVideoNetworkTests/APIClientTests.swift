@@ -215,6 +215,34 @@ final class APIClientTests: XCTestCase {
         XCTAssertFalse(info.supports(.imageBrowsing))
     }
 
+    func testServerEndpointsDecodeAndMapKinds() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/v1/server/endpoints")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
+            return self.response(for: request, json: """
+            {
+              "server_id": "server-123",
+              "endpoints": [
+                {"url": "http://studio.local:8080", "kind": "bonjour", "label": "Studio"},
+                {"url": "http://192.168.1.20:8080", "kind": "lan"},
+                {"url": "https://media.example.com", "kind": "external"}
+              ]
+            }
+            """)
+        }
+
+        let response = try await makeClient(token: "secret-token").serverEndpoints()
+        XCTAssertEqual(response.serverID, "server-123")
+        XCTAssertEqual(response.endpoints.count, 3)
+
+        let endpoints = response.endpoints.map { $0.model() }
+        XCTAssertEqual(endpoints[0].kind, .bonjour)
+        XCTAssertEqual(endpoints[0].label, "Studio")
+        XCTAssertEqual(endpoints[1].kind, .lan)
+        XCTAssertEqual(endpoints[2].kind, .external)
+    }
+
     func testServerInfoDecodesAudioCapabilities() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/server/info")

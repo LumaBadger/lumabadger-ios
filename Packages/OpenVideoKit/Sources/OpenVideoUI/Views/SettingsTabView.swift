@@ -157,6 +157,7 @@ public struct SettingsTabView: View {
                         target: PairingTarget(
                             name: server.name,
                             baseURL: server.baseURL,
+                            endpoints: server.endpoints,
                             existingBookmark: server
                         )
                     )

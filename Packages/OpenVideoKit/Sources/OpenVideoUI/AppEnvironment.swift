@@ -32,11 +32,23 @@ public struct PairingTarget: Identifiable, Sendable {
     public let id = UUID()
     public let name: String
     public let baseURL: URL
+    public let endpoints: [ServerEndpoint]
     public let existingBookmark: ServerBookmark?
 
-    public init(name: String, baseURL: URL, existingBookmark: ServerBookmark? = nil) {
+    public init(
+        name: String,
+        baseURL: URL,
+        endpoints: [ServerEndpoint] = [],
+        existingBookmark: ServerBookmark? = nil
+    ) {
         self.name = name
         self.baseURL = baseURL
+
+        var resolved = endpoints
+        if !resolved.contains(where: { $0.url == baseURL }) {
+            resolved.insert(ServerEndpoint(url: baseURL, kind: .manual), at: 0)
+        }
+        self.endpoints = resolved
         self.existingBookmark = existingBookmark
     }
 }
@@ -211,7 +223,7 @@ public final class AppEnvironment {
         isDiscovering = false
     }
 
-    public func resolve(_ server: DiscoveredServer) async -> URL? {
+    public func resolve(_ server: DiscoveredServer) async -> BonjourResolution? {
         await resolver.resolve(serviceName: server.serviceName, domain: server.domain)
     }
 
@@ -319,10 +331,12 @@ public final class AppEnvironment {
     }
 
     /// Pairs a new address with its 6-digit PIN, stores the token in the
-    /// Keychain and persists a bookmark.
+    /// Keychain and persists a bookmark with every discovered endpoint
+    /// candidate.
     public func pairAndSave(
         name: String,
         baseURL: URL,
+        endpoints: [ServerEndpoint] = [],
         pin: String,
         deviceName: String? = nil
     ) async throws {
@@ -333,21 +347,36 @@ public final class AppEnvironment {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedName = trimmedName.isEmpty ? (response.serverName ?? baseURL.host ?? "OpenVideo") : trimmedName
 
+        var candidates = endpoints
+        if !candidates.contains(where: { $0.url == baseURL }) {
+            candidates.insert(ServerEndpoint(url: baseURL, kind: .manual), at: 0)
+        }
+
         let identityMatch = response.serverID.flatMap { serverID in
             bookmarks.first { $0.serverID == serverID }
         }
         var bookmark = identityMatch
             ?? bookmarks.first { $0.baseURL == baseURL }
-            ?? ServerBookmark(name: resolvedName, baseURL: baseURL)
+            ?? ServerBookmark(name: resolvedName, baseURL: baseURL, endpoints: candidates)
         bookmark.name = resolvedName
-        bookmark.baseURL = baseURL
+        for candidate in candidates {
+            bookmark.addEndpoint(
+                url: candidate.url,
+                kind: candidate.kind,
+                label: candidate.label,
+                addedByUser: candidate.addedByUser
+            )
+        }
+        if let active = bookmark.endpoints.first(where: { $0.url == baseURL }) {
+            _ = bookmark.setActiveEndpoint(id: active.id)
+        } else {
+            bookmark.setActiveAddress(baseURL, kind: .manual)
+        }
         bookmark.serverID = response.serverID ?? bookmark.serverID
         bookmark.deviceID = response.deviceID ?? bookmark.deviceID
         bookmark.lastUsedAt = Date()
 
         try tokenStore.saveToken(response.clientToken, for: bookmark.id)
-        try repository?.save(bookmark)
-        reloadBookmarks()
 
         let client = makeClient(
             configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
@@ -355,6 +384,10 @@ public final class AppEnvironment {
         self.client = client
         downloads?.updateClient(client)
         serverInfo = try? await client.serverInfo()
+        bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
+
+        try repository?.save(bookmark)
+        reloadBookmarks()
         activeServer = bookmark
         needsRePairing = false
         connectionState = .connected(bookmark)
@@ -376,8 +409,6 @@ public final class AppEnvironment {
         updated.deviceID = response.deviceID ?? bookmark.deviceID
         updated.lastUsedAt = Date()
         try tokenStore.saveToken(response.clientToken, for: updated.id)
-        try repository?.save(updated)
-        reloadBookmarks()
 
         let client = makeClient(
             configuration: APIConfiguration(baseURL: updated.baseURL, token: response.clientToken)
@@ -385,9 +416,54 @@ public final class AppEnvironment {
         self.client = client
         downloads?.updateClient(client)
         serverInfo = try? await client.serverInfo()
+        updated = await mergingAdvertisedEndpoints(into: updated, using: client)
+
+        try repository?.save(updated)
+        reloadBookmarks()
         activeServer = updated
         needsRePairing = false
         connectionState = .connected(updated)
         banner = nil
+    }
+
+    /// Adds endpoint candidates advertised by the server when it supports the
+    /// endpoint API. The base URL used for pairing stays active, and endpoints
+    /// from a different server identity are ignored.
+    private func mergingAdvertisedEndpoints(
+        into bookmark: ServerBookmark,
+        using client: OpenVideoAPIClient
+    ) async -> ServerBookmark {
+        guard let response = try? await client.serverEndpoints() else {
+            return bookmark
+        }
+
+        var updated = bookmark
+        if let advertisedServerID = response.serverID, let currentServerID = updated.serverID,
+           advertisedServerID != currentServerID {
+            return bookmark
+        }
+        if updated.serverID == nil, let advertisedServerID = response.serverID {
+            updated.serverID = advertisedServerID
+        }
+
+        let activeURL = updated.baseURL
+        for advertised in response.endpoints {
+            let candidate = advertised.model()
+            if candidate.kind == .external, candidate.url.scheme?.lowercased() != "https" {
+                continue
+            }
+            updated.addEndpoint(
+                url: candidate.url,
+                kind: candidate.kind,
+                label: candidate.label,
+                addedByUser: false
+            )
+        }
+        if let active = updated.endpoints.first(where: { $0.url == activeURL }) {
+            _ = updated.setActiveEndpoint(id: active.id)
+        } else {
+            updated.setActiveAddress(activeURL, kind: .manual)
+        }
+        return updated
     }
 }

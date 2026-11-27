@@ -99,6 +99,7 @@ public struct PairingSheet: View {
                     try await app.pairAndSave(
                         name: target.name,
                         baseURL: target.baseURL,
+                        endpoints: target.endpoints,
                         pin: pin,
                         deviceName: deviceName
                     )

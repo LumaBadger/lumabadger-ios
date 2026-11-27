@@ -117,6 +117,41 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     }
 }
 
+/// One endpoint advertised by the server.
+public struct AdvertisedServerEndpoint: Codable, Hashable, Sendable {
+    public var url: URL
+    public var kind: String?
+    public var label: String?
+
+    public init(url: URL, kind: String? = nil, label: String? = nil) {
+        self.url = url
+        self.kind = kind
+        self.label = label
+    }
+
+    public func model() -> ServerEndpoint {
+        let kind = ServerEndpointKind(rawValue: kind?.lowercased() ?? "") ?? .external
+        return ServerEndpoint(url: url, kind: kind, label: label)
+    }
+}
+
+/// The authenticated endpoint list exposed by newer servers. Older servers
+/// return 404, which callers should treat as "no advertised endpoints".
+public struct ServerEndpointsResponse: Codable, Hashable, Sendable {
+    public var serverID: String?
+    public var endpoints: [AdvertisedServerEndpoint]
+
+    public init(serverID: String? = nil, endpoints: [AdvertisedServerEndpoint] = []) {
+        self.serverID = serverID
+        self.endpoints = endpoints
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case serverID = "serverId"
+        case endpoints
+    }
+}
+
 public struct PairResponse: Codable, Hashable, Sendable {
     public var clientToken: String
     public var deviceID: String?

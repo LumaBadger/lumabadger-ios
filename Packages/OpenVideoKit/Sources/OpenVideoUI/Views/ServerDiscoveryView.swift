@@ -23,6 +23,7 @@ public struct ServerDiscoveryView: View {
                         pairingTarget = PairingTarget(
                             name: server.name,
                             baseURL: server.baseURL,
+                            endpoints: server.endpoints,
                             existingBookmark: server
                         )
                     }
@@ -181,6 +182,7 @@ public struct ServerDiscoveryView: View {
                 pairingTarget = PairingTarget(
                     name: bookmark.name,
                     baseURL: bookmark.baseURL,
+                    endpoints: bookmark.endpoints,
                     existingBookmark: bookmark
                 )
             }
@@ -220,11 +222,16 @@ public struct ServerDiscoveryView: View {
         resolvingServerID = server.id
         Task {
             defer { resolvingServerID = nil }
-            guard let url = await app.resolve(server) else {
+            guard let resolution = await app.resolve(server),
+                  let baseURL = resolution.hostnameURL ?? resolution.urls.first else {
                 app.banner = AppEnvironmentError.unableToResolve(server.displayName).localizedDescription
                 return
             }
-            pairingTarget = PairingTarget(name: server.displayName, baseURL: url)
+            pairingTarget = PairingTarget(
+                name: server.displayName,
+                baseURL: baseURL,
+                endpoints: resolution.endpointCandidates()
+            )
         }
     }
 }
