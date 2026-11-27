@@ -6,14 +6,20 @@ import Foundation
 public actor ThumbnailCache {
     public static let shared = ThumbnailCache()
 
-    private var memory: [String: Data] = [:]
+    private let memory = NSCache<NSString, NSData>()
     private var inFlight: [String: Task<Data?, Never>] = [:]
     private var generation = 0
+    private var writesSincePrune = 0
     private let session: URLSession
     private let folder: URL?
 
+    private static let memoryLimit = 32 * 1024 * 1024
+    private static let diskLimit: Int64 = 256 * 1024 * 1024
+
     public init(session: URLSession = .shared) {
         self.session = session
+        memory.totalCostLimit = Self.memoryLimit
+        memory.countLimit = 400
         let caches = try? FileManager.default.url(
             for: .cachesDirectory,
             in: .userDomainMask,
@@ -34,9 +40,11 @@ public actor ThumbnailCache {
         guard let url = request.url else { return nil }
         let key = Self.key(for: url, maxDimension: maxDimension, version: version)
 
-        if let cached = memory[key] { return cached }
+        if let cached = memory.object(forKey: key as NSString) {
+            return cached as Data
+        }
         if let disk = readFromDisk(key: key) {
-            memory[key] = disk
+            memory.setObject(disk as NSData, forKey: key as NSString, cost: disk.count)
             return disk
         }
         if let task = inFlight[key] {
@@ -59,7 +67,7 @@ public actor ThumbnailCache {
         inFlight[key] = nil
 
         if let data, generation == self.generation {
-            memory[key] = data
+            memory.setObject(data as NSData, forKey: key as NSString, cost: data.count)
             writeToDisk(data, key: key)
         }
         return data
@@ -90,7 +98,7 @@ public actor ThumbnailCache {
             task.cancel()
         }
         inFlight.removeAll()
-        memory.removeAll()
+        memory.removeAllObjects()
         if let folder {
             try? FileManager.default.removeItem(at: folder)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -111,6 +119,51 @@ public actor ThumbnailCache {
     private func writeToDisk(_ data: Data, key: String) {
         guard let folder else { return }
         try? data.write(to: folder.appendingPathComponent(key), options: .atomic)
+
+        writesSincePrune += 1
+        guard writesSincePrune >= 32 else { return }
+        writesSincePrune = 0
+        pruneDiskIfNeeded()
+    }
+
+    /// Drops the oldest thumbnail files when the disk cache exceeds its limit.
+    private func pruneDiskIfNeeded() {
+        guard let folder else { return }
+        let keys: Set<URLResourceKey> = [
+            .isRegularFileKey,
+            .totalFileAllocatedSizeKey,
+            .contentModificationDateKey
+        ]
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+
+        var entries: [(url: URL, bytes: Int64, modified: Date)] = []
+        var total: Int64 = 0
+        for file in files {
+            guard let values = try? file.resourceValues(forKeys: keys),
+                  values.isRegularFile == true else {
+                continue
+            }
+            let bytes = Int64(values.totalFileAllocatedSize ?? 0)
+            total += bytes
+            entries.append((
+                url: file,
+                bytes: bytes,
+                modified: values.contentModificationDate ?? .distantPast
+            ))
+        }
+
+        guard total > Self.diskLimit else { return }
+        for entry in entries.sorted(by: { $0.modified < $1.modified }) {
+            guard total > Self.diskLimit else { break }
+            try? FileManager.default.removeItem(at: entry.url)
+            total -= entry.bytes
+        }
     }
 }
 #endif

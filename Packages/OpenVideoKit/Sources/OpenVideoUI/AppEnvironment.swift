@@ -112,12 +112,23 @@ public final class AppEnvironment {
     private var networkContext = NetworkPathContext()
     private var lastNetworkPathSignature: String?
 
+    /// Replaces the default 512 KB memory / 10 MB disk cache with limits
+    /// suitable for browsing a media library.
+    private static let sharedURLCacheConfigured: Void = {
+        URLCache.shared = URLCache(
+            memoryCapacity: 32 * 1024 * 1024,
+            diskCapacity: 256 * 1024 * 1024,
+            directory: nil
+        )
+    }()
+
     public init(
         database: AppDatabase? = try? AppDatabase.makeDefault(),
         tokenStore: any TokenStore = KeychainTokenStore(),
         discovery: BonjourDiscovery = BonjourDiscovery(),
         deviceName: String? = nil
     ) {
+        _ = Self.sharedURLCacheConfigured
         self.repository = database.map(BookmarkRepository.init(database:))
         if let database {
             self.downloads = DownloadManager(database: database)

@@ -8,7 +8,7 @@ import OpenVideoNetwork
 public struct ImageViewerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection: MediaItem.ID
-    @State private var loadedImages: [MediaItem.ID: LoadedImage] = [:]
+    @State private var imageData: [MediaItem.ID: Data] = [:]
     @State private var isSaving = false
     @State private var toast: String?
     @State private var controlsVisible = true
@@ -27,8 +27,8 @@ public struct ImageViewerView: View {
         items.first { $0.id == selection } ?? items[0]
     }
 
-    private var currentImage: UIImage? {
-        loadedImages[selection]?.image
+    private var canSaveCurrent: Bool {
+        imageData[selection] != nil
     }
 
     public var body: some View {
@@ -38,8 +38,8 @@ public struct ImageViewerView: View {
 
                 TabView(selection: $selection) {
                     ForEach(items) { item in
-                        ImagePageView(item: item, client: client) { image, data in
-                            loadedImages[item.id] = LoadedImage(image: image, data: data)
+                        ImagePageView(item: item, client: client) { data in
+                            storeImageData(data, for: item.id)
                         } onSingleTap: {
                             toggleControls()
                         }
@@ -53,6 +53,9 @@ public struct ImageViewerView: View {
             }
             .navigationTitle(currentItem.name)
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: selection) {
+                pruneImageData()
+            }
             .toolbar(controlsVisible ? .visible : .hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -65,7 +68,7 @@ public struct ImageViewerView: View {
                             Image(systemName: "square.and.arrow.down")
                         }
                     }
-                    .disabled(currentImage == nil || isSaving)
+                    .disabled(!canSaveCurrent || isSaving)
                     .accessibilityLabel("Save to Photos")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -91,8 +94,27 @@ public struct ImageViewerView: View {
         }
     }
 
+    private func storeImageData(_ data: Data, for id: MediaItem.ID) {
+        imageData[id] = data
+        pruneImageData()
+    }
+
+    /// Keeps the encoded bytes for the current image and its immediate
+    /// neighbours; saving uses the original bytes, and full-size photos would
+    /// otherwise accumulate in memory as the user swipes.
+    private func pruneImageData() {
+        guard let index = items.firstIndex(where: { $0.id == selection }) else {
+            imageData.removeAll()
+            return
+        }
+        var keep = Set([items[index].id])
+        if index > 0 { keep.insert(items[index - 1].id) }
+        if index + 1 < items.count { keep.insert(items[index + 1].id) }
+        imageData = imageData.filter { keep.contains($0.key) }
+    }
+
     private func saveCurrentImage() {
-        guard let loaded = loadedImages[selection], !isSaving else { return }
+        guard let data = imageData[selection], !isSaving else { return }
         isSaving = true
         Task {
             defer { isSaving = false }
@@ -102,7 +124,7 @@ public struct ImageViewerView: View {
                 return
             }
             do {
-                try await PhotoLibrarySaver.save(loaded.data)
+                try await PhotoLibrarySaver.save(data)
                 showToast("Saved to Photos")
             } catch {
                 showToast("Could not save image: \(error.localizedDescription)")
@@ -121,11 +143,6 @@ public struct ImageViewerView: View {
     }
 }
 
-private struct LoadedImage {
-    let image: UIImage
-    let data: Data
-}
-
 private struct ImagePageView: View {
     @State private var image: UIImage?
     @State private var isLoading = true
@@ -133,7 +150,7 @@ private struct ImagePageView: View {
 
     let item: MediaItem
     let client: OpenVideoAPIClient
-    let onImageLoaded: (UIImage, Data) -> Void
+    let onImageLoaded: (Data) -> Void
     let onSingleTap: () -> Void
 
     var body: some View {
@@ -172,12 +189,12 @@ private struct ImagePageView: View {
         defer { isLoading = false }
         do {
             let data = try await client.imageData(mediaID: item.id)
-            guard let decoded = UIImage(data: data) else {
+            guard let decoded = await ImageDecoder.image(from: data, maxPixelSize: 4096) else {
                 errorMessage = "The server returned a file that is not a supported image."
                 return
             }
             image = decoded
-            onImageLoaded(decoded, data)
+            onImageLoaded(data)
         } catch {
             errorMessage = error.localizedDescription
         }

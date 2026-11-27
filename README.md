@@ -98,6 +98,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
   3. Client binds the URL directly to `AVPlayer`.
 - **History & Progress:** There is no separate History tab. Browse reloads history after playback and on revision changes, marking videos with no history entry as "Unplayed" and drawing a thumbnail progress bar for partially watched videos. History can be cleared from Settings.
 - **Directory Pagination:** Source and opaque-directory listings use the server's `cursor` pages, append the next page as the browser reaches the end, and drop duplicate media IDs. The legacy path listing and the root source list return complete responses, so they are not paginated.
+- **Image handling:** Thumbnails and full-screen images are decoded and downsampled off the main thread. The thumbnail cache keeps up to 32 MB in memory and 256 MB on disk, pruning the oldest files, and the shared HTTP cache uses the same 32 MB / 256 MB limits.
 
 ---
 

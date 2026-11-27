@@ -76,7 +76,7 @@ public struct MediaThumbnailView: View {
         if item.kind == .video || item.kind == .audio,
            let request = try? client.thumbnailRequest(mediaID: item.id),
            let data = await ThumbnailCache.shared.imageData(for: request, version: cacheVersion) {
-            image = UIImage(data: data)
+            image = await ImageDecoder.image(from: data, maxPixelSize: 480)
             return
         }
 
@@ -84,12 +84,12 @@ public struct MediaThumbnailView: View {
               let request = try? client.downloadRequest(mediaID: item.id),
               let data = await ThumbnailCache.shared.imageData(
                   for: request,
-                  maxDimension: 2048,
+                  maxDimension: 480,
                   version: cacheVersion
               ) else {
             return
         }
-        image = UIImage(data: data)
+        image = await ImageDecoder.image(from: data, maxPixelSize: 480)
     }
 }
 #endif
