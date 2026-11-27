@@ -103,7 +103,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 
 - **Direct downloads:** When AVFoundation can play the source container, the client downloads the server's original file.
 - **Server conversion:** When the source is not playable locally (for example MKV, AVI, or WMV), the client asks the server to convert it if the server advertises `download_jobs` with `capability_version >= 4`. Otherwise the item is shown as "Not Available Offline."
-- **Quality:** The streaming quality setting maps to conversion quality: Original lets the server choose (remuxing when possible), 1080p requests high, and 720p requests medium.
+- **Conversion quality:** A separate Conversion Quality setting defaults to Original and appears only when the server supports `download_jobs`. Original lets the server choose (remuxing when possible), High requests `high`, Medium requests `medium`, and Low requests `low`. The playback Streaming Quality setting is independent. The requested quality is saved with each job so retries reuse it.
 - **Job lifecycle:** `POST /api/v1/downloads` creates a job or reuses a ready one. The client polls `GET /api/v1/downloads/{job_id}` every 2 seconds, backing off to 10 seconds, through `queued`, `converting`, `ready`, `failed`, `canceled`, and `expired`.
 - **Artifact transfer:** Once ready, the client downloads `GET /api/v1/downloads/{job_id}/file`, resumes with Range requests when possible, verifies the reported size, moves the artifact into Application Support/Downloads, and sends `POST /api/v1/downloads/{job_id}/acknowledge`.
 - **Cleanup and retries:** Canceling or deleting a job calls `DELETE /api/v1/downloads/{job_id}`. A `410` or expired job is marked failed and offers a fresh conversion; `409` returns to polling; `416` restarts the transfer.
@@ -136,6 +136,7 @@ TabView
 │   └── Offline media manager (conversion progress, storage usage, play, delete)
 └── Tab 3: "Settings"
     ├── Streaming quality preferences (Original, 1080p, 720p)
+    ├── Conversion quality (Original, High, Medium, Low) when supported
     ├── Connection details, saved servers, and cache management
     ├── Clear watch history
     └── "Support OpenVideo" (Tip Jar)

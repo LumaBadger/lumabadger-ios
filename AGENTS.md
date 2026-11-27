@@ -141,7 +141,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
       }
   }
 
-- The current schema also includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data, conversion job id/status/progress/expiry/error/acknowledgment/artifact extension).
+- The current schema also includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data, conversion job id/status/progress/expiry/error/acknowledgment/artifact extension/requested quality).
 - Use parameterized queries or GRDB's query builder. In tests, initialize SQLite using in-memory databases (DatabaseQueue()).
 
 ### 4.5 Offline Downloads & Conversion Jobs
@@ -152,9 +152,9 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - For unsupported containers, use server-side conversion only when `ServerInfo.supportsDownloadJobs` is true. That requires `capability_version >= 4` and the `download_jobs` capability. Do not add third-party decoders or pretend an unplayable file is playable.
 - Conversion flow: `POST /api/v1/downloads` creates a job (`202`) or reuses a ready one (`200`); poll `GET /api/v1/downloads/{job_id}`; download `GET /api/v1/downloads/{job_id}/file`; acknowledge with `POST /api/v1/downloads/{job_id}/acknowledge`; cancel with `DELETE /api/v1/downloads/{job_id}`.
 - Poll every 2 seconds and back off to 10 seconds. Handle `409` by resuming polling, `410` as expired and offer a fresh conversion, and `416` by restarting the artifact transfer.
-- Map streaming quality to conversion quality: Original omits the quality field, 1080p sends `high`, and 720p sends `medium`.
+- Use the separate Conversion Quality setting for conversion jobs, defaulting to Original. Original omits the quality field; High, Medium, and Low send `high`, `medium`, and `low`. Keep it independent of the playback Streaming Quality setting.
 - The artifact may have a different extension than the source. Persist `artifact_extension` and gate playback on the final extension.
-- Persist job id, server status, job progress, expiry, error code, and acknowledgment in `offline_media` (schema v7). Acknowledge only after the artifact is moved into place and its size is verified.
+- Persist job id, server status, job progress, expiry, error code, acknowledgment, and the requested conversion quality in `offline_media` (schema v8). Acknowledge only after the artifact is moved into place and its size is verified.
 - Surface server limits: `415` unsupported media, `422` invalid request, `429` queue or device limit with `Retry-After`, and `503` FFmpeg or disk unavailable.
 - Mark downloaded files with URLResourceValues.isExcludedFromBackupKey = true to respect Apple storage guidelines.
 
