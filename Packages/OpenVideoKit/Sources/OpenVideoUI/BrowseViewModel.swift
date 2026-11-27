@@ -167,10 +167,10 @@ public final class BrowseViewModel {
                 }
             case let .source(id, _):
                 let page = try await client.browseSource(sourceID: id, cursor: cursor)
-                apply(page, replacing: cursor == nil)
+                apply(page, replacing: cursor == nil, requestedCursor: cursor)
             case let .directory(id, _):
                 let page = try await client.browseDirectory(directoryID: id, cursor: cursor)
-                apply(page, replacing: cursor == nil)
+                apply(page, replacing: cursor == nil, requestedCursor: cursor)
             }
             errorMessage = nil
         } catch {
@@ -178,12 +178,21 @@ public final class BrowseViewModel {
         }
     }
 
-    private func apply(_ page: SourceDirectoryListing, replacing: Bool) {
-        let items = replacing
-            ? page.items
-            : (listing?.items ?? []) + page.items
+    private func apply(
+        _ page: SourceDirectoryListing,
+        replacing: Bool,
+        requestedCursor: String?
+    ) {
+        let existing = replacing ? [] : (listing?.items ?? [])
+        var seen = Set(existing.map(\.id))
+        var items = existing
+        for item in page.items where seen.insert(item.id).inserted {
+            items.append(item)
+        }
         listing = DirectoryListing(path: path, parentPath: nil, items: items)
-        nextCursor = page.nextCursor
+        // A server that repeats the cursor would otherwise make the browser
+        // request the same page forever.
+        nextCursor = page.nextCursor == requestedCursor ? nil : page.nextCursor
     }
 }
 #endif

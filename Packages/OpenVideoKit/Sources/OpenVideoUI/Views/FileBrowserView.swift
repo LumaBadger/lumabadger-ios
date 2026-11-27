@@ -149,6 +149,10 @@ public struct FileBrowserView: View {
                         }
                     }
                     .disabled(model.isLoading)
+                    .task(id: model.nextCursor) {
+                        guard model.nextCursor != nil, !model.isLoading else { return }
+                        await model.loadMore()
+                    }
                 }
             }
 
