@@ -162,6 +162,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Mark downloaded files with URLResourceValues.isExcludedFromBackupKey = true to respect Apple storage guidelines.
 - Classify transfer failures: map network, authentication, rate-limit, server-capacity, and out-of-space errors to actionable messages and stable `error_code` values. Preserve resume data on interrupted transfers and pause with the reason instead of discarding progress.
 - Guard local storage before starting a transfer: require the expected size plus a 250 MB reserve, and recheck the server-reported artifact size before downloading a converted file.
+- Apply the Wi-Fi Only preference to newly created download requests with `allowsCellularAccess`; do not reconfigure the background session after it is created. Running tasks keep their original policy.
 - On launch, mark active downloads without a live URLSession task as paused and mark completed records whose files are missing as failed with `FILE_MISSING` so the UI can offer a retry.
 
 ### 4.6 StoreKit 2 Guidelines

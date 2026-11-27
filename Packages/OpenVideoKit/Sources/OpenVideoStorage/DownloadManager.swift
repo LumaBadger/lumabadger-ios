@@ -10,9 +10,12 @@ import OpenVideoNetwork
 @MainActor
 @Observable
 public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
+    public static let wifiOnlyDownloadsDefaultsKey = "wifiOnlyDownloads"
+
     public private(set) var items: [OfflineMedia] = []
     public private(set) var storageBytes: Int64 = 0
     public private(set) var availableBytes: Int64 = 0
+    public private(set) var allowsCellularDownloads: Bool
     public var lastError: String?
 
     private let repository: OfflineMediaRepository
@@ -23,6 +26,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     public init(database: AppDatabase) {
         repository = OfflineMediaRepository(database: database)
+        allowsCellularDownloads = !UserDefaults.standard.bool(forKey: Self.wifiOnlyDownloadsDefaultsKey)
         super.init()
 
         let configuration = URLSessionConfiguration.background(withIdentifier: "org.openvideo.downloads")
@@ -32,6 +36,13 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         refresh()
         Task { await reconcileOrphanedDownloads() }
+    }
+
+    /// Applies the Wi-Fi Only setting to newly created tasks. Tasks that are
+    /// already running keep the policy they started with.
+    public func setAllowsCellularDownloads(_ allowed: Bool) {
+        allowsCellularDownloads = allowed
+        UserDefaults.standard.set(!allowed, forKey: Self.wifiOnlyDownloadsDefaultsKey)
     }
 
     // MARK: - Client wiring
@@ -112,6 +123,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             return
         }
 
+        var request = request
+        request.allowsCellularAccess = allowsCellularDownloads
         pollingTasks[item.id]?.cancel()
         pollingTasks[item.id] = nil
         do {
@@ -346,6 +359,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         if let resumeData, !resumeData.isEmpty {
             task = session.downloadTask(withResumeData: resumeData)
         } else {
+            var request = request
+            request.allowsCellularAccess = allowsCellularDownloads
             task = session.downloadTask(with: request)
         }
         task.taskDescription = id
@@ -445,7 +460,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             task = session.downloadTask(withResumeData: resumeData)
             try? repository.clearResumeData(id: id)
         } else {
-            let request = try client.downloadJobFileRequest(id: jobID)
+            var request = try client.downloadJobFileRequest(id: jobID)
+            request.allowsCellularAccess = allowsCellularDownloads
             task = session.downloadTask(with: request)
         }
         try repository.updateState(id: id, state: .downloading)

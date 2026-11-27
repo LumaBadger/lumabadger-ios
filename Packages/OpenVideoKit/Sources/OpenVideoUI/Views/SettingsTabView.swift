@@ -1,11 +1,13 @@
 #if canImport(UIKit)
 import SwiftUI
 import OpenVideoCore
+import OpenVideoStorage
 
 public struct SettingsTabView: View {
     @Environment(AppEnvironment.self) private var app
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
     @AppStorage("conversionQuality") private var conversionQualityRawValue = DownloadQuality.original.rawValue
+    @AppStorage(DownloadManager.wifiOnlyDownloadsDefaultsKey) private var wifiOnlyDownloads = false
     @State private var showingPairing = false
     @State private var showingTips = false
     @State private var showingClearCache = false
@@ -78,6 +80,17 @@ public struct SettingsTabView: View {
                     } footer: {
                         Text("Used when the server converts an unsupported file for offline playback. Original keeps the source resolution.")
                     }
+                }
+
+                Section {
+                    Toggle("Wi-Fi Only", isOn: $wifiOnlyDownloads)
+                        .onChange(of: wifiOnlyDownloads) { _, wifiOnly in
+                            app.downloads?.setAllowsCellularDownloads(!wifiOnly)
+                        }
+                } header: {
+                    Text("Download Network")
+                } footer: {
+                    Text("When enabled, new downloads wait for Wi-Fi. Tasks already running keep their current connection.")
                 }
 
                 Section {
