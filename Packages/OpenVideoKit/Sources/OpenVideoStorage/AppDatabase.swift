@@ -99,6 +99,12 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v9_add_bookmark_endpoints") { db in
+            try db.alter(table: "server_bookmarks") { table in
+                table.add(column: "endpoints_json", .text)
+            }
+        }
+
         return migrator
     }
 }

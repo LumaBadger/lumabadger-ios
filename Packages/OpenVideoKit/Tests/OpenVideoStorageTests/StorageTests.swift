@@ -78,6 +78,59 @@ final class BookmarkRepositoryTests: XCTestCase {
         XCTAssertEqual(try repository.all().first?.lastUsedAt, date)
     }
 
+    func testEndpointCandidatesRoundTripWithActiveAddress() throws {
+        let database = try makeDatabase()
+        let repository = BookmarkRepository(database: database)
+        let endpoints = [
+            ServerEndpoint(url: URL(string: "http://studio.local:8080")!, kind: .bonjour, label: "Studio"),
+            ServerEndpoint(url: URL(string: "http://192.168.1.20:8080")!, kind: .lan),
+            ServerEndpoint(url: URL(string: "https://media.example.com")!, kind: .external)
+        ]
+        let bookmark = ServerBookmark(
+            name: "Studio",
+            baseURL: endpoints[1].url,
+            endpoints: endpoints
+        )
+        try repository.save(bookmark)
+
+        let loaded = try XCTUnwrap(repository.all().first)
+        XCTAssertEqual(loaded.endpoints, endpoints)
+        XCTAssertEqual(loaded.baseURL, endpoints[1].url)
+        XCTAssertEqual(loaded.activeEndpointID, endpoints[1].id)
+    }
+
+    func testLegacyBookmarkWithoutCandidatesGetsLegacyEndpoint() throws {
+        let database = try makeDatabase()
+        let repository = BookmarkRepository(database: database)
+        let bookmark = ServerBookmark(name: "Old", baseURL: URL(string: "http://old-host:8080")!)
+        try repository.save(bookmark)
+
+        try database.writer.write { db in
+            try db.execute(sql: "UPDATE server_bookmarks SET endpoints_json = NULL")
+        }
+
+        let loaded = try XCTUnwrap(repository.all().first)
+        let endpoint = try XCTUnwrap(loaded.endpoints.first)
+        XCTAssertEqual(loaded.endpoints.count, 1)
+        XCTAssertEqual(endpoint.kind, .legacy)
+        XCTAssertEqual(endpoint.url, bookmark.baseURL)
+        XCTAssertEqual(loaded.activeEndpointID, endpoint.id)
+    }
+
+    func testEndpointSelectionAndRemovalKeepAddressInSync() {
+        let first = ServerEndpoint(url: URL(string: "http://one.local:8080")!, kind: .bonjour)
+        let second = ServerEndpoint(url: URL(string: "https://media.example.com")!, kind: .external)
+        var bookmark = ServerBookmark(name: "Home", baseURL: first.url, endpoints: [first, second])
+
+        XCTAssertTrue(bookmark.setActiveEndpoint(id: second.id))
+        XCTAssertEqual(bookmark.baseURL, second.url)
+
+        XCTAssertTrue(bookmark.removeEndpoint(id: second.id))
+        XCTAssertEqual(bookmark.baseURL, first.url)
+        XCTAssertEqual(bookmark.activeEndpointID, first.id)
+        XCTAssertFalse(bookmark.removeEndpoint(id: first.id))
+    }
+
     func testMigrationsAreIdempotent() throws {
         let queue = try DatabaseQueue()
         _ = try AppDatabase(queue)

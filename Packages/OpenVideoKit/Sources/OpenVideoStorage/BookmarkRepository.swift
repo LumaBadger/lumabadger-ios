@@ -48,6 +48,7 @@ struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
     var deviceID: String?
     var createdAt: Double
     var lastUsedAt: Double?
+    var endpointsJSON: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -57,6 +58,7 @@ struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
         case deviceID = "device_id"
         case createdAt = "created_at"
         case lastUsedAt = "last_used_at"
+        case endpointsJSON = "endpoints_json"
     }
 
     init(bookmark: ServerBookmark) {
@@ -67,14 +69,21 @@ struct BookmarkRecord: Codable, FetchableRecord, PersistableRecord {
         deviceID = bookmark.deviceID
         createdAt = bookmark.createdAt.timeIntervalSince1970
         lastUsedAt = bookmark.lastUsedAt?.timeIntervalSince1970
+        endpointsJSON = (try? JSONEncoder().encode(bookmark.endpoints))
+            .flatMap { String(data: $0, encoding: .utf8) }
     }
 
     var bookmark: ServerBookmark? {
         guard let uuid = UUID(uuidString: id), let url = URL(string: baseURL) else { return nil }
+        let endpoints = endpointsJSON
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode([ServerEndpoint].self, from: $0) }
+            ?? []
         return ServerBookmark(
             id: uuid,
             name: name,
             baseURL: url,
+            endpoints: endpoints,
             serverID: serverID,
             deviceID: deviceID,
             createdAt: Date(timeIntervalSince1970: createdAt),
