@@ -6,7 +6,7 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 
 ## 1. Product Goals & User Experience
 
-- **Frictionless Discovery:** Automatically discover OpenVideo servers running on the local Wi-Fi network via Bonjour (ZeroConf), with manual entry for remote HTTPS/port-forwarded connections. Pair with a 6-digit PIN and an optional custom device name.
+- **Frictionless Discovery:** Automatically discover OpenVideo servers running on the local Wi-Fi network via Bonjour (ZeroConf), with manual entry for remote HTTPS/port-forwarded connections. Pair with a 6-digit PIN and an optional custom device name. Saved servers keep every known Bonjour, LAN, external, and manual address so the client can reconnect from home, a VPN, or another network without pairing again.
 - **File-Browser Paradigm:** Browse media files cleanly by folder hierarchy instead of waiting for heavy library scrapes or catalog synchronizations.
 - **Universal Player:** Seamlessly play portrait (9:16 mobile videos), landscape (16:9 films/TV), square (1:1), and arbitrary aspect ratios with proper letterboxing/pillarboxing.
 - **Full-Screen Image Viewer:** Open images in a native full-screen cover with pinch-to-zoom, paging between images in the folder, and save-to-Photos.
@@ -137,9 +137,21 @@ TabView
 └── Tab 3: "Settings"
     ├── Streaming quality preferences (Original, 1080p, 720p)
     ├── Conversion quality (Original, High, Medium, Low) when supported
-    ├── Connection details, saved servers, and cache management
+    ├── Connection details and saved connection addresses
+    ├── Saved servers and cache management
     ├── Clear watch history
     └── "Support OpenVideo" (Tip Jar)
 ```
+
+---
+
+## 9. Server Connections & Address Selection
+
+- **Saved addresses:** A paired server stores its Bonjour service identity plus all resolved LAN addresses, any server-advertised external addresses, and user-added manual addresses. The active address is the one used for the current connection; `baseURL` remains the persisted compatibility field.
+- **Context-aware ordering:** `NWPathMonitor` provides the current network context. On a local network, recent successful Bonjour/LAN addresses are preferred; on a non-local or expensive path, external and manual addresses are preferred. Recently failed addresses move to the back, but the client still tries every candidate.
+- **Identity before token:** Before sending the saved pairing token to any address, the client probes the server's unauthenticated server-info payload and compares its stable `serverId`. A mismatch rejects that candidate. A `401` from the paired API marks the server as needing re-pairing; the client never silently downgrades HTTPS to HTTP.
+- **Refresh without polling:** When the app becomes active, the network path changes, or a connection attempt fails, the client re-resolves the saved Bonjour service and merges any new LAN addresses whose `serverId` matches. It does not run arbitrary periodic background polling; iOS does not guarantee it.
+- **Settings management:** Connection Addresses lets the user select, add, edit, or remove a saved address without re-pairing. Changing the active address reconnects through the normal identity-checked flow, so the existing pairing token remains valid.
+- **Server contract dependency:** Advertised external addresses require server support for `network.advertised_urls` and authenticated `GET /api/v1/server/endpoints`. Until the server implements that contract, the client keeps existing single-address behavior and treats an unsupported endpoint response as no additional addresses.
 
 

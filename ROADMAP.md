@@ -143,6 +143,11 @@ xcodebuild archive \
 - [ ] Establish a crash and feedback loop through App Store Connect and TestFlight; optionally add MetricKit.
 - [ ] Define the minimum supported OpenVideo Server version.
 - [x] Document conversion-and-download compatibility (`capability_version >= 4` plus the `download_jobs` capability).
+- [x] Persist Bonjour identity plus Bonjour, LAN, external, and manual connection candidates for saved servers.
+- [x] Select candidates by network context and verify `serverId` before sending a saved pairing token.
+- [x] Refresh Bonjour/LAN candidates on app activation, network path changes, and failed connections.
+- [x] Let users select, add, edit, or remove saved connection addresses without re-pairing.
+- [ ] Implement the server endpoint contract: `network.advertised_urls` and authenticated `GET /api/v1/server/endpoints` returning `{serverId, endpoints}`.
 - [ ] Document client/server API compatibility expectations.
 - [ ] Create a release checklist covering signing, version, privacy, screenshots, IAP, review notes, TestFlight, and phased release.
 - [ ] Create a hotfix and rollback playbook.
