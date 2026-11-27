@@ -105,6 +105,13 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v10_add_bonjour_identity") { db in
+            try db.alter(table: "server_bookmarks") { table in
+                table.add(column: "bonjour_service_name", .text)
+                table.add(column: "bonjour_domain", .text)
+            }
+        }
+
         return migrator
     }
 }

@@ -7,6 +7,8 @@ public struct ServerBookmark: Identifiable, Codable, Hashable, Sendable {
     public var baseURL: URL
     public var endpoints: [ServerEndpoint]
     public var activeEndpointID: UUID?
+    public var bonjourServiceName: String?
+    public var bonjourDomain: String?
     public var serverID: String?
     public var deviceID: String?
     public var createdAt: Date
@@ -18,6 +20,8 @@ public struct ServerBookmark: Identifiable, Codable, Hashable, Sendable {
         baseURL: URL,
         endpoints: [ServerEndpoint] = [],
         activeEndpointID: UUID? = nil,
+        bonjourServiceName: String? = nil,
+        bonjourDomain: String? = nil,
         serverID: String? = nil,
         deviceID: String? = nil,
         createdAt: Date = Date(),
@@ -39,6 +43,8 @@ public struct ServerBookmark: Identifiable, Codable, Hashable, Sendable {
         self.endpoints = resolvedEndpoints
         self.activeEndpointID = activeID
         self.baseURL = resolvedEndpoints.first { $0.id == activeID }?.url ?? baseURL
+        self.bonjourServiceName = bonjourServiceName
+        self.bonjourDomain = bonjourDomain
         self.serverID = serverID
         self.deviceID = deviceID
         self.createdAt = createdAt
@@ -141,6 +147,8 @@ extension ServerBookmark {
         case baseURL
         case endpoints
         case activeEndpointID
+        case bonjourServiceName
+        case bonjourDomain
         case serverID
         case deviceID
         case createdAt
@@ -159,6 +167,8 @@ extension ServerBookmark {
             baseURL: baseURL,
             endpoints: endpoints,
             activeEndpointID: activeEndpointID,
+            bonjourServiceName: try container.decodeIfPresent(String.self, forKey: .bonjourServiceName),
+            bonjourDomain: try container.decodeIfPresent(String.self, forKey: .bonjourDomain),
             serverID: try container.decodeIfPresent(String.self, forKey: .serverID),
             deviceID: try container.decodeIfPresent(String.self, forKey: .deviceID),
             createdAt: try container.decode(Date.self, forKey: .createdAt),
@@ -173,6 +183,8 @@ extension ServerBookmark {
         try container.encode(baseURL, forKey: .baseURL)
         try container.encode(endpoints, forKey: .endpoints)
         try container.encodeIfPresent(activeEndpointID, forKey: .activeEndpointID)
+        try container.encodeIfPresent(bonjourServiceName, forKey: .bonjourServiceName)
+        try container.encodeIfPresent(bonjourDomain, forKey: .bonjourDomain)
         try container.encodeIfPresent(serverID, forKey: .serverID)
         try container.encodeIfPresent(deviceID, forKey: .deviceID)
         try container.encode(createdAt, forKey: .createdAt)

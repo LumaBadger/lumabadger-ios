@@ -230,7 +230,9 @@ public struct ServerDiscoveryView: View {
             pairingTarget = PairingTarget(
                 name: server.displayName,
                 baseURL: baseURL,
-                endpoints: resolution.endpointCandidates()
+                endpoints: resolution.endpointCandidates(),
+                bonjourServiceName: server.serviceName,
+                bonjourDomain: server.domain
             )
         }
     }

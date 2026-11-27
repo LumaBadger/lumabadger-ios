@@ -100,6 +100,8 @@ public struct PairingSheet: View {
                         name: target.name,
                         baseURL: target.baseURL,
                         endpoints: target.endpoints,
+                        bonjourServiceName: target.bonjourServiceName,
+                        bonjourDomain: target.bonjourDomain,
                         pin: pin,
                         deviceName: deviceName
                     )

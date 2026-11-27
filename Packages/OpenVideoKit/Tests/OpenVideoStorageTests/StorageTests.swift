@@ -89,7 +89,9 @@ final class BookmarkRepositoryTests: XCTestCase {
         let bookmark = ServerBookmark(
             name: "Studio",
             baseURL: endpoints[1].url,
-            endpoints: endpoints
+            endpoints: endpoints,
+            bonjourServiceName: "Studio",
+            bonjourDomain: "local."
         )
         try repository.save(bookmark)
 
@@ -97,6 +99,8 @@ final class BookmarkRepositoryTests: XCTestCase {
         XCTAssertEqual(loaded.endpoints, endpoints)
         XCTAssertEqual(loaded.baseURL, endpoints[1].url)
         XCTAssertEqual(loaded.activeEndpointID, endpoints[1].id)
+        XCTAssertEqual(loaded.bonjourServiceName, "Studio")
+        XCTAssertEqual(loaded.bonjourDomain, "local.")
     }
 
     func testLegacyBookmarkWithoutCandidatesGetsLegacyEndpoint() throws {

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 #if canImport(UIKit)
 import UIKit
@@ -12,6 +13,24 @@ public enum ConnectionState: Equatable, Sendable {
     case connecting(URL)
     case connected(ServerBookmark)
     case failed(String)
+}
+
+private enum ConnectionAttemptResult {
+    case success(bookmark: ServerBookmark, client: OpenVideoAPIClient, info: ServerInfo)
+    case identityMismatch
+    case unauthorized(Error)
+    case failure(Error)
+}
+
+private struct NetworkPathContext: Sendable {
+    var isSatisfied = true
+    var isLocal = true
+    var isExpensive = false
+    var isConstrained = false
+
+    var signature: String {
+        "\(isSatisfied)-\(isLocal)-\(isExpensive)-\(isConstrained)"
+    }
 }
 
 public enum AppEnvironmentError: LocalizedError, Sendable {
@@ -39,12 +58,16 @@ public struct PairingTarget: Identifiable, Sendable {
     public let name: String
     public let baseURL: URL
     public let endpoints: [ServerEndpoint]
+    public let bonjourServiceName: String?
+    public let bonjourDomain: String?
     public let existingBookmark: ServerBookmark?
 
     public init(
         name: String,
         baseURL: URL,
         endpoints: [ServerEndpoint] = [],
+        bonjourServiceName: String? = nil,
+        bonjourDomain: String? = nil,
         existingBookmark: ServerBookmark? = nil
     ) {
         self.name = name
@@ -55,6 +78,8 @@ public struct PairingTarget: Identifiable, Sendable {
             resolved.insert(ServerEndpoint(url: baseURL, kind: .manual), at: 0)
         }
         self.endpoints = resolved
+        self.bonjourServiceName = bonjourServiceName ?? existingBookmark?.bonjourServiceName
+        self.bonjourDomain = bonjourDomain ?? existingBookmark?.bonjourDomain
         self.existingBookmark = existingBookmark
     }
 }
@@ -82,6 +107,10 @@ public final class AppEnvironment {
     private let discovery: BonjourDiscovery
     private let resolver = BonjourResolver()
     private var discoveryTask: Task<Void, Never>?
+    private let pathMonitor = NWPathMonitor()
+    private var hasStartedPathMonitor = false
+    private var networkContext = NetworkPathContext()
+    private var lastNetworkPathSignature: String?
 
     public init(
         database: AppDatabase? = try? AppDatabase.makeDefault(),
@@ -154,6 +183,7 @@ public final class AppEnvironment {
     public func bootstrap() async {
         reloadBookmarks()
         startDiscovery()
+        startNetworkMonitoring()
         let recent = bookmarks
             .filter { $0.lastUsedAt != nil }
             .max { ($0.lastUsedAt ?? .distantPast) < ($1.lastUsedAt ?? .distantPast) }
@@ -240,73 +270,78 @@ public final class AppEnvironment {
         connectionState = .connecting(bookmark.baseURL)
 
         let token = try? tokenStore.token(for: bookmark.id)
-        let ordered = ServerEndpointSelection.ordered(
-            bookmark.endpoints,
-            context: selectionContext(for: bookmark)
-        )
-
+        var attemptedURLs = Set<URL>()
+        var refreshedBonjourCandidates = false
         var lastError: Error?
         var sawIdentityMismatch = false
         var sawUnauthorized = false
 
-        for endpoint in ordered {
-            connectionState = .connecting(endpoint.url)
-            do {
-                let probe = makeProbeClient(baseURL: endpoint.url)
-                let info = try await probe.serverInfo()
+        connectionLoop: while true {
+            let ordered = ServerEndpointSelection.ordered(
+                bookmark.endpoints,
+                context: selectionContext(for: bookmark)
+            )
 
-                if let expectedID = bookmark.serverID,
-                   let actualID = info.id,
-                   expectedID != actualID {
+            for endpoint in ordered where !attemptedURLs.contains(endpoint.url) {
+                attemptedURLs.insert(endpoint.url)
+                connectionState = .connecting(endpoint.url)
+
+                let result = await attemptConnection(
+                    to: endpoint,
+                    on: bookmark,
+                    token: token
+                )
+
+                switch result {
+                case let .success(connected, client, info):
+                    bookmark = connected
+                    if bookmark.bonjourServiceName == nil,
+                       let discovered = discoveredServers.first(where: { $0.serverID == info.id }) {
+                        bookmark.bonjourServiceName = discovered.serviceName
+                        bookmark.bonjourDomain = discovered.domain
+                    }
+
+                    self.client = client
+                    downloads?.updateClient(client)
+                    self.serverInfo = info
+                    bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
+
+                    try? repository?.save(bookmark)
+                    try? repository?.markUsed(id: bookmark.id)
+                    reloadBookmarks()
+                    activeServer = bookmark
+                    needsRePairing = false
+                    connectionState = .connected(bookmark)
+                    banner = nil
+                    return
+
+                case .identityMismatch:
                     sawIdentityMismatch = true
                     bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
-                    continue
-                }
 
-                let client = makeClient(
-                    configuration: APIConfiguration(baseURL: endpoint.url, token: token)
-                )
-                if token != nil {
-                    do {
-                        _ = try await client.sources()
-                    } catch let error as APIError where error.isUnauthorized {
-                        throw error
-                    } catch {
-                        // Some servers expose playback without source browsing.
-                    }
-                }
-
-                _ = bookmark.setActiveEndpoint(id: endpoint.id)
-                bookmark.recordEndpointResult(id: endpoint.id, succeeded: true)
-                bookmark.serverID = info.id ?? bookmark.serverID
-                bookmark.lastUsedAt = Date()
-
-                self.client = client
-                downloads?.updateClient(client)
-                self.serverInfo = info
-                bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
-
-                try? repository?.save(bookmark)
-                try? repository?.markUsed(id: bookmark.id)
-                reloadBookmarks()
-                activeServer = bookmark
-                needsRePairing = false
-                connectionState = .connected(bookmark)
-                banner = nil
-                return
-            } catch {
-                bookmark.recordEndpointResult(
-                    id: endpoint.id,
-                    succeeded: false
-                )
-                lastError = error
-                if let apiError = error as? APIError, apiError.isUnauthorized {
+                case let .unauthorized(error):
                     sawUnauthorized = true
+                    lastError = error
+                    bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
                     if bookmark.serverID != nil {
-                        break
+                        break connectionLoop
                     }
+
+                case let .failure(error):
+                    lastError = error
+                    bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
                 }
             }
+
+            if !refreshedBonjourCandidates,
+               bookmark.bonjourServiceName != nil,
+               let refreshed = await refreshingBonjourEndpoints(for: bookmark),
+               refreshed.endpoints.contains(where: { !attemptedURLs.contains($0.url) }) {
+                refreshedBonjourCandidates = true
+                bookmark = refreshed
+                continue
+            }
+            break
         }
 
         try? repository?.save(bookmark)
@@ -339,6 +374,87 @@ public final class AppEnvironment {
         connectionState = .failed(message)
         if !silently {
             banner = message
+        }
+    }
+
+    /// Refreshes saved addresses and reconnects only when the current
+    /// connection is no longer usable. Call when the app becomes active or
+    /// when the network path changes.
+    public func refreshConnection() async {
+        guard !needsRePairing, let bookmark = activeServer else { return }
+
+        var refreshed = await refreshingBonjourEndpoints(for: bookmark) ?? bookmark
+        if let client {
+            refreshed = await mergingAdvertisedEndpoints(into: refreshed, using: client)
+        }
+
+        if refreshed != bookmark {
+            try? repository?.save(refreshed)
+            reloadBookmarks()
+            activeServer = refreshed
+            if case .connected = connectionState {
+                connectionState = .connected(refreshed)
+            }
+        }
+
+        if case .connected = connectionState, let client {
+            do {
+                let info = try await client.serverInfo()
+                serverInfo = info
+                return
+            } catch {
+                // Fall through and reconnect through the refreshed candidates.
+            }
+        }
+
+        let shouldReconnect: Bool
+        if case .failed = connectionState {
+            shouldReconnect = true
+        } else {
+            shouldReconnect = isConnected
+        }
+        guard shouldReconnect else { return }
+        await connect(to: refreshed, silently: true)
+    }
+
+    private func attemptConnection(
+        to endpoint: ServerEndpoint,
+        on bookmark: ServerBookmark,
+        token: String?
+    ) async -> ConnectionAttemptResult {
+        do {
+            let probe = makeProbeClient(baseURL: endpoint.url)
+            let info = try await probe.serverInfo()
+
+            if let expectedID = bookmark.serverID,
+               let actualID = info.id,
+               expectedID != actualID {
+                return .identityMismatch
+            }
+
+            let client = makeClient(
+                configuration: APIConfiguration(baseURL: endpoint.url, token: token)
+            )
+            if token != nil {
+                do {
+                    _ = try await client.sources()
+                } catch let error as APIError where error.isUnauthorized {
+                    return .unauthorized(error)
+                } catch {
+                    // Some servers expose playback without source browsing.
+                }
+            }
+
+            var connected = bookmark
+            _ = connected.setActiveEndpoint(id: endpoint.id)
+            connected.recordEndpointResult(id: endpoint.id, succeeded: true)
+            connected.serverID = info.id ?? connected.serverID
+            connected.lastUsedAt = Date()
+            return .success(bookmark: connected, client: client, info: info)
+        } catch let error as APIError where error.isUnauthorized {
+            return .unauthorized(error)
+        } catch {
+            return .failure(error)
         }
     }
 
@@ -378,8 +494,93 @@ public final class AppEnvironment {
     }
 
     private func selectionContext(for bookmark: ServerBookmark) -> ServerEndpointSelectionContext {
+        if networkContext.isSatisfied {
+            return ServerEndpointSelectionContext(
+                isLocalNetworkAvailable: networkContext.isLocal,
+                isExpensive: networkContext.isExpensive,
+                isConstrained: networkContext.isConstrained
+            )
+        }
         let kind = bookmark.activeEndpoint?.kind
         return kind == .external ? .remoteNetwork : .localNetwork
+    }
+
+    private func startNetworkMonitoring() {
+        guard !hasStartedPathMonitor else { return }
+        hasStartedPathMonitor = true
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let update = NetworkPathContext(
+                isSatisfied: path.status == .satisfied,
+                isLocal: path.usesInterfaceType(.wifi)
+                    || path.usesInterfaceType(.wiredEthernet),
+                isExpensive: path.isExpensive,
+                isConstrained: path.isConstrained
+            )
+            Task { @MainActor [weak self] in
+                await self?.networkPathDidChange(update)
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "openvideo.network-path"))
+    }
+
+    private func networkPathDidChange(_ update: NetworkPathContext) async {
+        let previous = lastNetworkPathSignature
+        networkContext = update
+        lastNetworkPathSignature = update.signature
+        guard previous != nil, previous != update.signature else { return }
+        await refreshConnection()
+    }
+
+    private func refreshingBonjourEndpoints(for bookmark: ServerBookmark) async -> ServerBookmark? {
+        var updated = bookmark
+        var changed = false
+
+        if updated.bonjourServiceName == nil,
+           let serverID = updated.serverID,
+           let discovered = discoveredServers.first(where: { $0.serverID == serverID }) {
+            updated.bonjourServiceName = discovered.serviceName
+            updated.bonjourDomain = discovered.domain
+            changed = true
+        }
+
+        guard let serviceName = updated.bonjourServiceName,
+              let domain = updated.bonjourDomain,
+              let resolution = await resolver.resolve(
+                  serviceName: serviceName,
+                  domain: domain
+              ) else {
+            return changed ? updated : nil
+        }
+
+        for candidate in resolution.endpointCandidates() {
+            if let index = updated.endpoints.firstIndex(where: { $0.url == candidate.url }) {
+                if updated.endpoints[index].kind != candidate.kind
+                    || updated.endpoints[index].label != candidate.label {
+                    updated.endpoints[index].kind = candidate.kind
+                    updated.endpoints[index].label = candidate.label
+                    changed = true
+                }
+                continue
+            }
+
+            guard let info = try? await makeProbeClient(baseURL: candidate.url).serverInfo() else {
+                continue
+            }
+            if let expectedID = updated.serverID,
+               let actualID = info.id,
+               expectedID != actualID {
+                continue
+            }
+
+            updated.addEndpoint(
+                url: candidate.url,
+                kind: candidate.kind,
+                label: candidate.label
+            )
+            changed = true
+        }
+
+        return changed ? updated : nil
     }
 
     private func handleUnauthorized() {
@@ -412,6 +613,8 @@ public final class AppEnvironment {
         name: String,
         baseURL: URL,
         endpoints: [ServerEndpoint] = [],
+        bonjourServiceName: String? = nil,
+        bonjourDomain: String? = nil,
         pin: String,
         deviceName: String? = nil
     ) async throws {
@@ -434,6 +637,8 @@ public final class AppEnvironment {
             ?? bookmarks.first { $0.baseURL == baseURL }
             ?? ServerBookmark(name: resolvedName, baseURL: baseURL, endpoints: candidates)
         bookmark.name = resolvedName
+        bookmark.bonjourServiceName = bonjourServiceName ?? bookmark.bonjourServiceName
+        bookmark.bonjourDomain = bonjourDomain ?? bookmark.bonjourDomain
         for candidate in candidates {
             bookmark.addEndpoint(
                 url: candidate.url,

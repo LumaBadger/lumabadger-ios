@@ -25,6 +25,7 @@ struct RootTabView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task {
+                await app.refreshConnection()
                 await app.downloads?.reconcileOrphanedDownloads()
                 await app.downloads?.resumePendingJobs()
             }
