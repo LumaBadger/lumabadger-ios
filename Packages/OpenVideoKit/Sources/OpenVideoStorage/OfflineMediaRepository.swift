@@ -132,11 +132,19 @@ public struct OfflineMediaRepository: Sendable {
         }
     }
 
-    public func saveResumeData(id: String, data: Data, at date: Date = Date()) throws {
+    public func saveResumeData(
+        id: String,
+        data: Data,
+        message: String? = nil,
+        code: String? = nil,
+        at date: Date = Date()
+    ) throws {
         try database.writer.write { db in
             guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
             record.resumeData = data
             record.state = DownloadState.paused.rawValue
+            record.errorMessage = message
+            record.errorCode = code
             record.updatedAt = date.timeIntervalSince1970
             try record.save(db)
         }

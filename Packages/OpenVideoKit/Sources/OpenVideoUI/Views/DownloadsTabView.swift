@@ -185,7 +185,8 @@ public struct DownloadsTabView: View {
                     .tint(.accentColor)
             }
 
-            if let message = item.errorMessage, item.state == .failed {
+            if let message = item.errorMessage,
+               item.state == .failed || item.state == .paused {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.orange)

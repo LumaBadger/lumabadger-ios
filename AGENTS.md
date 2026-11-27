@@ -160,6 +160,9 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Persist job id, server status, job progress, expiry, error code, acknowledgment, and the requested conversion quality in `offline_media` (schema v8). Acknowledge only after the artifact is moved into place and its size is verified.
 - Surface server limits: `415` unsupported media, `422` invalid request, `429` queue or device limit with `Retry-After`, and `503` FFmpeg or disk unavailable.
 - Mark downloaded files with URLResourceValues.isExcludedFromBackupKey = true to respect Apple storage guidelines.
+- Classify transfer failures: map network, authentication, rate-limit, server-capacity, and out-of-space errors to actionable messages and stable `error_code` values. Preserve resume data on interrupted transfers and pause with the reason instead of discarding progress.
+- Guard local storage before starting a transfer: require the expected size plus a 250 MB reserve, and recheck the server-reported artifact size before downloading a converted file.
+- On launch, mark active downloads without a live URLSession task as paused and mark completed records whose files are missing as failed with `FILE_MISSING` so the UI can offer a retry.
 
 ### 4.6 StoreKit 2 Guidelines
 

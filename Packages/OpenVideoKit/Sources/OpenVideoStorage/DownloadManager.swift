@@ -52,7 +52,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     /// Background tasks do not survive a reinstall, and the system may drop
     /// them while the app is terminated. Anything still marked active without
-    /// a live task becomes paused so the user can resume it deliberately.
+    /// a live task becomes paused so the user can resume it deliberately, and
+    /// completed records whose local file disappeared become failed.
     /// Conversion jobs that are still queued or converting have no URLSession
     /// task by design, so only artifact transfers are reconciled.
     public func reconcileOrphanedDownloads(activeTaskIDs: Set<String>? = nil) async {
@@ -63,7 +64,20 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             ids = await currentTaskIDs()
         }
         refresh()
-        for item in items where item.state.isActive && !ids.contains(item.id) {
+        for item in items {
+            if item.state.canPlay {
+                guard let path = item.localPath,
+                      FileManager.default.fileExists(atPath: path) else {
+                    try? repository.markFailed(
+                        id: item.id,
+                        message: "The downloaded file is missing from this device. Download it again.",
+                        code: "FILE_MISSING"
+                    )
+                    continue
+                }
+                continue
+            }
+            guard item.state.isActive, !ids.contains(item.id) else { continue }
             if item.jobID != nil && item.serverStatus != DownloadJobStatus.ready.rawValue {
                 continue
             }
@@ -90,6 +104,14 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     // MARK: - Direct downloads
 
     public func enqueue(_ request: URLRequest, item: MediaItem) {
+        guard ensureFreeSpace(
+            expectedBytes: item.sizeBytes,
+            alreadyDownloaded: 0,
+            id: item.id
+        ) else {
+            return
+        }
+
         pollingTasks[item.id]?.cancel()
         pollingTasks[item.id] = nil
         do {
@@ -134,7 +156,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             }
             if let jobID = existing.jobID,
                existing.serverStatus == DownloadJobStatus.ready.rawValue,
-               existing.errorCode != "EXPIRED" {
+               existing.errorCode != "EXPIRED",
+               existing.errorCode != "FILE_MISSING" {
                 do {
                     try startArtifactDownload(id: item.id, jobID: jobID, resumeData: existing.resumeData)
                 } catch {
@@ -145,6 +168,14 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             if let jobID = existing.jobID {
                 try? await client.cancelDownloadJob(id: jobID)
             }
+        }
+
+        guard ensureFreeSpace(
+            expectedBytes: nil,
+            alreadyDownloaded: 0,
+            id: item.id
+        ) else {
+            return
         }
 
         do {
@@ -192,6 +223,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
         if record.serverStatus == DownloadJobStatus.ready.rawValue,
            record.errorCode != "EXPIRED",
+           record.errorCode != "FILE_MISSING",
            let jobID = record.jobID {
             do {
                 try startArtifactDownload(id: id, jobID: jobID, resumeData: record.resumeData)
@@ -399,6 +431,15 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     private func startArtifactDownload(id: String, jobID: String, resumeData: Data? = nil) throws {
         guard let client else { return }
 
+        let record = try? repository.find(id: id)
+        guard ensureFreeSpace(
+            expectedBytes: record?.totalBytes,
+            alreadyDownloaded: resumeData == nil ? 0 : record?.downloadedBytes ?? 0,
+            id: id
+        ) else {
+            throw DownloadFailureError(DownloadFailureClassifier.storageFailure)
+        }
+
         let task: URLSessionDownloadTask
         if let resumeData, !resumeData.isEmpty {
             task = session.downloadTask(withResumeData: resumeData)
@@ -461,12 +502,47 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         refresh()
     }
 
+    private func ensureFreeSpace(
+        expectedBytes: Int64?,
+        alreadyDownloaded: Int64,
+        id: String
+    ) -> Bool {
+        let available = availableCapacity()
+        if DownloadStoragePolicy.allowsDownload(
+            expectedBytes: expectedBytes,
+            alreadyDownloaded: alreadyDownloaded,
+            availableBytes: available
+        ) {
+            return true
+        }
+
+        let failure = DownloadFailureClassifier.storageFailure
+        lastError = failure.message
+        if (try? repository.find(id: id)) != nil {
+            try? repository.markFailed(
+                id: id,
+                message: failure.message,
+                code: failure.code
+            )
+        }
+        refresh()
+        return false
+    }
+
+    private func availableCapacity() -> Int64? {
+        guard let directory = try? OfflineStorage.downloadsDirectory(),
+              let values = try? directory.resourceValues(
+                  forKeys: [.volumeAvailableCapacityForImportantUsageKey]
+              ),
+              let capacity = values.volumeAvailableCapacityForImportantUsage else {
+            return nil
+        }
+        return Int64(capacity)
+    }
+
     private func recomputeStorage() {
         storageBytes = items.filter(\.state.canPlay).reduce(0) { $0 + $1.totalBytes }
-        if let directory = try? OfflineStorage.downloadsDirectory(),
-           let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]) {
-            availableBytes = Int64(values.volumeAvailableCapacityForImportantUsage ?? 0)
-        }
+        availableBytes = availableCapacity() ?? 0
     }
 
     // MARK: - Delegate
@@ -533,7 +609,12 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                 try repository.markCompleted(id: id, localPath: destination.path, totalBytes: size)
             }
         } catch {
-            try? repository.markFailed(id: id, message: error.localizedDescription)
+            let failure = DownloadFailureClassifier.classify(error)
+            try? repository.markFailed(
+                id: id,
+                message: failure.message,
+                code: failure.code
+            )
         }
         Task { @MainActor [weak self] in
             self?.refresh()
@@ -592,10 +673,22 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             break
         }
 
-        if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
-            try? repository.saveResumeData(id: id, data: data)
+        let failure = DownloadFailureClassifier.classify(error, statusCode: status)
+        if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data,
+           !data.isEmpty {
+            try? repository.saveResumeData(
+                id: id,
+                data: data,
+                message: failure.message,
+                code: failure.code
+            )
+        } else {
+            try? repository.markFailed(
+                id: id,
+                message: failure.message,
+                code: failure.code
+            )
         }
-        try? repository.markFailed(id: id, message: error.localizedDescription)
         Task { @MainActor [weak self] in
             self?.refresh()
         }
