@@ -236,3 +236,61 @@ final class HistoryEntryTests: XCTestCase {
         XCTAssertTrue(finished.isCompleted)
     }
 }
+
+final class ServerEndpointSelectionTests: XCTestCase {
+    private let bonjour = ServerEndpoint(url: URL(string: "http://studio.local:8080")!, kind: .bonjour)
+    private let lan = ServerEndpoint(url: URL(string: "http://192.168.1.20:8080")!, kind: .lan)
+    private let external = ServerEndpoint(url: URL(string: "https://media.example.com")!, kind: .external)
+    private let manual = ServerEndpoint(url: URL(string: "https://vpn.example.com")!, kind: .manual)
+
+    func testLocalNetworkPrefersLocalAddresses() {
+        let ordered = ServerEndpointSelection.ordered(
+            [external, manual, lan, bonjour],
+            context: .localNetwork
+        )
+        XCTAssertEqual(ordered.map(\.kind), [.bonjour, .lan, .manual, .external])
+    }
+
+    func testRemoteNetworkPrefersExternalAddresses() {
+        let ordered = ServerEndpointSelection.ordered(
+            [lan, bonjour, external, manual],
+            context: .remoteNetwork
+        )
+        XCTAssertEqual(ordered.map(\.kind), [.external, .manual, .bonjour, .lan])
+    }
+
+    func testRecentSuccessWinsAndRecentFailureMovesBack() {
+        var successful = external
+        successful.lastSucceededAt = Date(timeIntervalSince1970: 200)
+        var failed = lan
+        failed.lastFailedAt = Date(timeIntervalSince1970: 300)
+
+        let ordered = ServerEndpointSelection.ordered(
+            [failed, bonjour, successful],
+            context: .localNetwork
+        )
+        XCTAssertEqual(ordered.map(\.kind), [.external, .bonjour, .lan])
+    }
+
+    func testMostRecentSuccessIsTriedFirst() {
+        var older = lan
+        older.lastSucceededAt = Date(timeIntervalSince1970: 100)
+        var newer = external
+        newer.lastSucceededAt = Date(timeIntervalSince1970: 200)
+
+        let ordered = ServerEndpointSelection.ordered(
+            [older, newer],
+            context: .localNetwork
+        )
+        XCTAssertEqual(ordered.map(\.kind), [.external, .lan])
+    }
+
+    func testEqualEndpointsKeepSavedOrder() {
+        let secondLAN = ServerEndpoint(url: URL(string: "http://192.168.1.21:8080")!, kind: .lan)
+        let ordered = ServerEndpointSelection.ordered(
+            [bonjour, lan, secondLAN],
+            context: .localNetwork
+        )
+        XCTAssertEqual(ordered.map(\.url), [bonjour.url, lan.url, secondLAN.url])
+    }
+}

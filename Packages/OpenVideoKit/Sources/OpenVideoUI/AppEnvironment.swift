@@ -17,6 +17,8 @@ public enum ConnectionState: Equatable, Sendable {
 public enum AppEnvironmentError: LocalizedError, Sendable {
     case unableToResolve(String)
     case invalidAddress
+    case serverIdentityMismatch
+    case noReachableEndpoint
 
     public var errorDescription: String? {
         switch self {
@@ -24,6 +26,10 @@ public enum AppEnvironmentError: LocalizedError, Sendable {
             return "Could not resolve \(name) on the local network."
         case .invalidAddress:
             return "Enter a valid host name or IP address."
+        case .serverIdentityMismatch:
+            return "That address belongs to a different OpenVideo server."
+        case .noReachableEndpoint:
+            return "Could not reach this server at any saved address."
         }
     }
 }
@@ -232,53 +238,107 @@ public final class AppEnvironment {
     public func connect(to bookmark: ServerBookmark, silently: Bool = false) async {
         var bookmark = bookmark
         connectionState = .connecting(bookmark.baseURL)
-        do {
-            let token = try tokenStore.token(for: bookmark.id)
-            let client = makeClient(
-                configuration: APIConfiguration(baseURL: bookmark.baseURL, token: token)
-            )
-            let info = try await client.serverInfo()
-            if token != nil {
-                do {
-                    _ = try await client.sources()
-                } catch let error as APIError where error.isUnauthorized {
-                    throw error
-                } catch {
-                    // Some servers expose playback without source browsing.
+
+        let token = try? tokenStore.token(for: bookmark.id)
+        let ordered = ServerEndpointSelection.ordered(
+            bookmark.endpoints,
+            context: selectionContext(for: bookmark)
+        )
+
+        var lastError: Error?
+        var sawIdentityMismatch = false
+        var sawUnauthorized = false
+
+        for endpoint in ordered {
+            connectionState = .connecting(endpoint.url)
+            do {
+                let probe = makeProbeClient(baseURL: endpoint.url)
+                let info = try await probe.serverInfo()
+
+                if let expectedID = bookmark.serverID,
+                   let actualID = info.id,
+                   expectedID != actualID {
+                    sawIdentityMismatch = true
+                    bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
+                    continue
                 }
-            }
-            if bookmark.serverID == nil, let serverID = info.id {
-                bookmark.serverID = serverID
+
+                let client = makeClient(
+                    configuration: APIConfiguration(baseURL: endpoint.url, token: token)
+                )
+                if token != nil {
+                    do {
+                        _ = try await client.sources()
+                    } catch let error as APIError where error.isUnauthorized {
+                        throw error
+                    } catch {
+                        // Some servers expose playback without source browsing.
+                    }
+                }
+
+                _ = bookmark.setActiveEndpoint(id: endpoint.id)
+                bookmark.recordEndpointResult(id: endpoint.id, succeeded: true)
+                bookmark.serverID = info.id ?? bookmark.serverID
+                bookmark.lastUsedAt = Date()
+
+                self.client = client
+                downloads?.updateClient(client)
+                self.serverInfo = info
+                bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
+
                 try? repository?.save(bookmark)
-            }
-            self.client = client
-            downloads?.updateClient(client)
-            self.serverInfo = info
-            self.activeServer = bookmark
-            self.needsRePairing = false
-            connectionState = .connected(bookmark)
-            try? repository?.markUsed(id: bookmark.id)
-            reloadBookmarks()
-        } catch {
-            client = nil
-            downloads?.updateClient(nil)
-            serverInfo = nil
-            if let apiError = error as? APIError, apiError.isUnauthorized {
+                try? repository?.markUsed(id: bookmark.id)
+                reloadBookmarks()
                 activeServer = bookmark
-                needsRePairing = true
-                let message = "This server no longer accepts the saved pairing. Re-pair to continue."
-                connectionState = .failed(message)
-                if !silently {
-                    banner = message
-                }
-            } else {
-                activeServer = nil
                 needsRePairing = false
-                connectionState = .failed(error.localizedDescription)
-                if !silently {
-                    banner = error.localizedDescription
+                connectionState = .connected(bookmark)
+                banner = nil
+                return
+            } catch {
+                bookmark.recordEndpointResult(
+                    id: endpoint.id,
+                    succeeded: false
+                )
+                lastError = error
+                if let apiError = error as? APIError, apiError.isUnauthorized {
+                    sawUnauthorized = true
+                    if bookmark.serverID != nil {
+                        break
+                    }
                 }
             }
+        }
+
+        try? repository?.save(bookmark)
+        reloadBookmarks()
+        client = nil
+        downloads?.updateClient(nil)
+        serverInfo = nil
+
+        if sawUnauthorized {
+            activeServer = bookmark
+            needsRePairing = true
+            let message = "This server no longer accepts the saved pairing. Re-pair to continue."
+            connectionState = .failed(message)
+            if !silently {
+                banner = message
+            }
+            return
+        }
+
+        activeServer = nil
+        needsRePairing = false
+        let message: String
+        if sawIdentityMismatch {
+            message = AppEnvironmentError.serverIdentityMismatch.errorDescription ?? "Server identity mismatch."
+        } else {
+            message = lastError?.localizedDescription
+                ?? AppEnvironmentError.noReachableEndpoint.errorDescription
+                ?? "Could not reach this server."
+        }
+        connectionState = .failed(message)
+        if !silently {
+            banner = message
         }
     }
 
@@ -305,6 +365,21 @@ public final class AppEnvironment {
                 }
             }
         )
+    }
+
+    private func makeProbeClient(baseURL: URL) -> OpenVideoAPIClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 4
+        configuration.timeoutIntervalForResource = 6
+        return OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: baseURL),
+            session: URLSession(configuration: configuration)
+        )
+    }
+
+    private func selectionContext(for bookmark: ServerBookmark) -> ServerEndpointSelectionContext {
+        let kind = bookmark.activeEndpoint?.kind
+        return kind == .external ? .remoteNetwork : .localNetwork
     }
 
     private func handleUnauthorized() {
