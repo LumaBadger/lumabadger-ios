@@ -178,6 +178,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Use `ServerEndpointSelection` and the `NWPathMonitor` context when ordering candidates. Do not enforce a fixed Bonjour → LAN → DNS order and do not silently downgrade HTTPS to HTTP.
 - Probe unauthenticated `serverInfo()` and compare `serverId` before sending a saved pairing token to a candidate. A mismatch rejects the candidate; `401` from the paired API requires re-pairing.
 - Refresh Bonjour candidates when the app becomes active, the network path changes, or a connection attempt fails. Merge only candidates whose `serverId` matches. Do not add periodic background polling as a substitute for guaranteed iOS execution.
+- Coalesce concurrent `connect` calls for the same bookmark so only one connection attempt mutates app state, cancel the previous attempt when the target changes, and ignore results from superseded generations. Probe candidate addresses concurrently, but select a lower-priority success only after every higher-priority candidate has failed.
 - User address changes in Settings must not require re-pairing. Adding, editing, selecting, or removing an address persists the bookmark and reconnects only when the active address changes.
 - Server-advertised external addresses depend on the server contract (`network.advertised_urls` and authenticated `GET /api/v1/server/endpoints`). Treat an unsupported or missing endpoint response as no additional addresses; do not invent a local workaround.
 

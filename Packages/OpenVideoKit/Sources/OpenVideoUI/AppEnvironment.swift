@@ -33,6 +33,16 @@ private struct NetworkPathContext: Sendable {
     }
 }
 
+private struct ConnectionRaceOutcome {
+    let result: ConnectionAttemptResult
+    let failedEndpoints: [ServerEndpoint]
+
+    var success: (bookmark: ServerBookmark, client: OpenVideoAPIClient, info: ServerInfo)? {
+        guard case let .success(bookmark, client, info) = result else { return nil }
+        return (bookmark, client, info)
+    }
+}
+
 public enum AppEnvironmentError: LocalizedError, Sendable {
     case unableToResolve(String)
     case invalidAddress
@@ -111,6 +121,9 @@ public final class AppEnvironment {
     private var hasStartedPathMonitor = false
     private var networkContext = NetworkPathContext()
     private var lastNetworkPathSignature: String?
+    private var connectionTask: Task<Void, Never>?
+    private var connectionTaskID: UUID?
+    private var connectionGeneration = 0
 
     /// Replaces the default 512 KB memory / 10 MB disk cache with limits
     /// suitable for browsing a media library.
@@ -363,7 +376,38 @@ public final class AppEnvironment {
     // MARK: - Connection
 
     public func connect(to bookmark: ServerBookmark, silently: Bool = false) async {
+        if let connectionTask, connectionTaskID == bookmark.id {
+            await connectionTask.value
+            return
+        }
+
+        connectionTask?.cancel()
+        connectionGeneration += 1
+        let generation = connectionGeneration
+        connectionTaskID = bookmark.id
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performConnect(
+                to: bookmark,
+                silently: silently,
+                generation: generation
+            )
+        }
+        connectionTask = task
+        await task.value
+        if connectionGeneration == generation {
+            connectionTask = nil
+            connectionTaskID = nil
+        }
+    }
+
+    private func performConnect(
+        to bookmark: ServerBookmark,
+        silently: Bool,
+        generation: Int
+    ) async {
         var bookmark = bookmark
+        guard generation == connectionGeneration, !Task.isCancelled else { return }
         connectionState = .connecting(bookmark.baseURL)
 
         let token = try? tokenStore.token(for: bookmark.id)
@@ -374,35 +418,42 @@ public final class AppEnvironment {
         var sawUnauthorized = false
 
         connectionLoop: while true {
+            guard generation == connectionGeneration, !Task.isCancelled else { return }
             let ordered = ServerEndpointSelection.ordered(
                 bookmark.endpoints,
                 context: selectionContext(for: bookmark)
             )
+            let pending = ordered.filter { !attemptedURLs.contains($0.url) }
 
-            for endpoint in ordered where !attemptedURLs.contains(endpoint.url) {
-                attemptedURLs.insert(endpoint.url)
-                connectionState = .connecting(endpoint.url)
+            if !pending.isEmpty {
+                for endpoint in pending {
+                    attemptedURLs.insert(endpoint.url)
+                }
+                connectionState = .connecting(pending[0].url)
 
-                let result = await attemptConnection(
-                    to: endpoint,
-                    on: bookmark,
-                    token: token
-                )
+                let race = await raceConnections(to: pending, on: bookmark, token: token)
+                for endpoint in race.failedEndpoints {
+                    bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
+                }
 
-                switch result {
-                case let .success(connected, client, info):
-                    bookmark = connected
+                guard generation == connectionGeneration, !Task.isCancelled else { return }
+
+                switch race.result {
+                case .success:
+                    guard let success = race.success else { break connectionLoop }
+                    bookmark = success.bookmark
                     if bookmark.bonjourServiceName == nil,
-                       let discovered = discoveredServers.first(where: { $0.serverID == info.id }) {
+                       let discovered = discoveredServers.first(where: { $0.serverID == success.info.id }) {
                         bookmark.bonjourServiceName = discovered.serviceName
                         bookmark.bonjourDomain = discovered.domain
                     }
 
-                    self.client = client
-                    downloads?.updateClient(client)
-                    self.serverInfo = info
-                    bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
+                    self.client = success.client
+                    downloads?.updateClient(success.client)
+                    self.serverInfo = success.info
+                    bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: success.client)
 
+                    guard generation == connectionGeneration else { return }
                     try? repository?.save(bookmark)
                     try? repository?.markUsed(id: bookmark.id)
                     reloadBookmarks()
@@ -414,19 +465,16 @@ public final class AppEnvironment {
 
                 case .identityMismatch:
                     sawIdentityMismatch = true
-                    bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
 
                 case let .unauthorized(error):
                     sawUnauthorized = true
                     lastError = error
-                    bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
                     if bookmark.serverID != nil {
                         break connectionLoop
                     }
 
                 case let .failure(error):
                     lastError = error
-                    bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
                 }
             }
 
@@ -441,6 +489,7 @@ public final class AppEnvironment {
             break
         }
 
+        guard generation == connectionGeneration, !Task.isCancelled else { return }
         try? repository?.save(bookmark)
         reloadBookmarks()
         client = nil
@@ -514,6 +563,94 @@ public final class AppEnvironment {
         await connect(to: refreshed, silently: true)
     }
 
+    /// Probes each candidate concurrently but honors their priority order: a
+    /// faster lower-priority success is only used once every higher-priority
+    /// address has failed.
+    private func raceConnections(
+        to endpoints: [ServerEndpoint],
+        on bookmark: ServerBookmark,
+        token: String?
+    ) async -> ConnectionRaceOutcome {
+        guard !endpoints.isEmpty else {
+            return ConnectionRaceOutcome(
+                result: .failure(AppEnvironmentError.noReachableEndpoint),
+                failedEndpoints: []
+            )
+        }
+
+        var outcomes: [Int: ConnectionAttemptResult] = [:]
+        var failedEndpoints: [ServerEndpoint] = []
+
+        let winner: ConnectionAttemptResult? = await withTaskGroup(
+            of: (Int, ConnectionAttemptResult).self,
+            returning: ConnectionAttemptResult?.self
+        ) { group in
+            for (index, endpoint) in endpoints.enumerated() {
+                group.addTask { [weak self] in
+                    guard let self else {
+                        return (index, ConnectionAttemptResult.failure(CancellationError()))
+                    }
+                    let result = await self.attemptConnection(
+                        to: endpoint,
+                        on: bookmark,
+                        token: token
+                    )
+                    return (index, result)
+                }
+            }
+
+            while let (index, result) = await group.next() {
+                outcomes[index] = result
+
+                for candidateIndex in endpoints.indices {
+                    guard let candidate = outcomes[candidateIndex] else { break }
+                    if case .success = candidate {
+                        group.cancelAll()
+                        failedEndpoints = outcomes
+                            .filter { $0.key != candidateIndex }
+                            .compactMap { key, value in
+                                if case .success = value { return nil }
+                                return endpoints[key]
+                            }
+                        return candidate
+                    }
+                }
+            }
+            return nil
+        }
+
+        if let winner {
+            return ConnectionRaceOutcome(result: winner, failedEndpoints: failedEndpoints)
+        }
+
+        let resolved = endpoints.indices.compactMap { index in
+            outcomes[index].map { (endpoints[index], $0) }
+        }
+        failedEndpoints = resolved.compactMap { endpoint, result in
+            if case .success = result { return nil }
+            return endpoint
+        }
+
+        let unauthorized = resolved.first { _, result in
+            if case .unauthorized = result { return true }
+            return false
+        }
+        let mismatch = resolved.first { _, result in
+            if case .identityMismatch = result { return true }
+            return false
+        }
+        let failure = resolved.first { _, result in
+            if case .failure = result { return true }
+            return false
+        }
+
+        let result = unauthorized?.1
+            ?? mismatch?.1
+            ?? failure?.1
+            ?? .failure(AppEnvironmentError.noReachableEndpoint)
+        return ConnectionRaceOutcome(result: result, failedEndpoints: failedEndpoints)
+    }
+
     private func attemptConnection(
         to endpoint: ServerEndpoint,
         on bookmark: ServerBookmark,
@@ -561,6 +698,10 @@ public final class AppEnvironment {
     }
 
     public func disconnect() {
+        connectionGeneration += 1
+        connectionTask?.cancel()
+        connectionTask = nil
+        connectionTaskID = nil
         client = nil
         downloads?.updateClient(nil)
         serverInfo = nil
