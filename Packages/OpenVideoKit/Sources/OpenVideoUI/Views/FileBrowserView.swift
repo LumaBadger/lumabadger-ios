@@ -11,6 +11,7 @@ public struct FileBrowserView: View {
     @State private var viewingImage: MediaItem?
     @State private var downloadError: String?
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
+    @AppStorage("conversionQuality") private var conversionQualityRawValue = DownloadQuality.original.rawValue
 
     private let client: OpenVideoAPIClient
 
@@ -297,12 +298,8 @@ public struct FileBrowserView: View {
         .disabled(downloaded || converting || downloading)
     }
 
-    private var conversionQuality: DownloadQuality? {
-        switch quality {
-        case .original: nil
-        case .p1080: .high
-        case .p720: .medium
-        }
+    private var conversionQuality: DownloadQuality {
+        DownloadQuality(rawValue: conversionQualityRawValue) ?? .original
     }
 
     private func startConversion(_ item: MediaItem) {
@@ -313,7 +310,7 @@ public struct FileBrowserView: View {
         Task {
             if let record = manager.record(for: item.id),
                record.serverStatus == DownloadJobStatus.ready.rawValue {
-                await manager.retryConversion(id: item.id)
+                await manager.retryConversion(id: item.id, quality: conversionQuality)
             } else {
                 await manager.startConversion(item: item, quality: conversionQuality)
             }

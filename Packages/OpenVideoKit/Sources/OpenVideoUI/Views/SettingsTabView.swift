@@ -5,6 +5,7 @@ import OpenVideoCore
 public struct SettingsTabView: View {
     @Environment(AppEnvironment.self) private var app
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
+    @AppStorage("conversionQuality") private var conversionQualityRawValue = DownloadQuality.original.rawValue
     @State private var showingPairing = false
     @State private var showingTips = false
     @State private var showingClearCache = false
@@ -54,6 +55,20 @@ public struct SettingsTabView: View {
                         Text("This server does not advertise quality selection, so it streams the original file.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                if app.supportsDownloadJobs {
+                    Section {
+                        Picker("Conversion Quality", selection: $conversionQualityRawValue) {
+                            ForEach(DownloadQuality.allCases) { quality in
+                                Text(quality.title).tag(quality.rawValue)
+                            }
+                        }
+                    } header: {
+                        Text("Offline Downloads")
+                    } footer: {
+                        Text("Used when the server converts an unsupported file for offline playback. Original keeps the source resolution.")
                     }
                 }
 
