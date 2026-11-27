@@ -93,6 +93,12 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v8_add_offline_requested_quality") { db in
+            try db.alter(table: "offline_media") { table in
+                table.add(column: "requested_quality", .text)
+            }
+        }
+
         return migrator
     }
 }

@@ -200,6 +200,7 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
     var errorCode: String?
     var acknowledged: Bool
     var artifactExtension: String?
+    var requestedQuality: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -220,6 +221,7 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
         case errorCode = "error_code"
         case acknowledged
         case artifactExtension = "artifact_extension"
+        case requestedQuality = "requested_quality"
     }
 
     init(media: OfflineMedia) {
@@ -241,6 +243,7 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
         errorCode = media.errorCode
         acknowledged = media.acknowledged
         artifactExtension = media.artifactExtension
+        requestedQuality = media.requestedQuality?.rawValue
     }
 
     var media: OfflineMedia? {
@@ -266,7 +269,8 @@ struct OfflineMediaRecord: Codable, FetchableRecord, PersistableRecord {
             expiresAt: expiresAt.map { Date(timeIntervalSince1970: $0) },
             errorCode: errorCode,
             acknowledged: acknowledged,
-            artifactExtension: artifactExtension
+            artifactExtension: artifactExtension,
+            requestedQuality: requestedQuality.flatMap { DownloadQuality(rawValue: $0) }
         )
     }
 }

@@ -156,7 +156,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                     state: .queued,
                     totalBytes: 0,
                     durationSeconds: item.durationSeconds,
-                    jobProgress: 0
+                    jobProgress: 0,
+                    requestedQuality: quality ?? .original
                 )
             )
             refresh()
@@ -184,7 +185,9 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     /// Retries a failed conversion, reusing a still-ready artifact when the
     /// failure happened during the download rather than during conversion.
-    public func retryConversion(id: String) async {
+    /// Pass `quality` to use a newly selected setting; otherwise the quality
+    /// recorded with the original job is reused.
+    public func retryConversion(id: String, quality: DownloadQuality? = nil) async {
         guard let record = try? repository.find(id: id) else { return }
 
         if record.serverStatus == DownloadJobStatus.ready.rawValue,
@@ -210,7 +213,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             sizeBytes: record.totalBytes > 0 ? record.totalBytes : nil,
             durationSeconds: record.durationSeconds
         )
-        await startConversion(item: item, quality: nil)
+        await startConversion(item: item, quality: quality ?? record.requestedQuality)
     }
 
     /// Resumes a paused conversion or its artifact download.

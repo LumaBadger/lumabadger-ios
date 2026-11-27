@@ -20,7 +20,8 @@ final class DownloadJobStorageTests: XCTestCase {
             "expires_at",
             "error_code",
             "acknowledged",
-            "artifact_extension"
+            "artifact_extension",
+            "requested_quality"
         ] {
             XCTAssertTrue(columns.contains(name), "Missing column \(name)")
         }
@@ -42,7 +43,8 @@ final class DownloadJobStorageTests: XCTestCase {
             expiresAt: expiry,
             errorCode: "SOME_CODE",
             acknowledged: true,
-            artifactExtension: "mp4"
+            artifactExtension: "mp4",
+            requestedQuality: .medium
         )
         try repository.save(media)
 
@@ -54,6 +56,7 @@ final class DownloadJobStorageTests: XCTestCase {
         XCTAssertEqual(stored.errorCode, "SOME_CODE")
         XCTAssertTrue(stored.acknowledged)
         XCTAssertEqual(stored.artifactExtension, "mp4")
+        XCTAssertEqual(stored.requestedQuality, .medium)
         XCTAssertEqual(stored.playbackExtension, "mp4")
         XCTAssertTrue(stored.supportsOfflinePlayback)
     }

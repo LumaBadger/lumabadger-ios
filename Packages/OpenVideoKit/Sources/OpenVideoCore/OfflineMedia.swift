@@ -48,6 +48,7 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
     public var errorCode: String?
     public var acknowledged: Bool
     public var artifactExtension: String?
+    public var requestedQuality: DownloadQuality?
 
     public init(
         id: String,
@@ -67,7 +68,8 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
         expiresAt: Date? = nil,
         errorCode: String? = nil,
         acknowledged: Bool = false,
-        artifactExtension: String? = nil
+        artifactExtension: String? = nil,
+        requestedQuality: DownloadQuality? = nil
     ) {
         self.id = id
         self.name = name
@@ -87,6 +89,7 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
         self.errorCode = errorCode
         self.acknowledged = acknowledged
         self.artifactExtension = artifactExtension
+        self.requestedQuality = requestedQuality
     }
 
     public var progress: Double {
