@@ -237,6 +237,92 @@ public final class AppEnvironment {
         }
     }
 
+    // MARK: - Connection addresses
+
+    /// Adds a user-supplied address to a saved server without re-pairing.
+    public func addConnectionAddress(
+        to bookmarkID: UUID,
+        url: URL,
+        label: String?
+    ) async -> Bool {
+        await mutateConnectionAddresses(for: bookmarkID) { bookmark in
+            guard !bookmark.endpoints.contains(where: { $0.url == url }) else {
+                return false
+            }
+            bookmark.addEndpoint(
+                url: url,
+                kind: .manual,
+                label: label,
+                addedByUser: true
+            )
+            return true
+        }
+    }
+
+    /// Changes a saved address without re-pairing. The server identity is
+    /// checked before the saved token is sent to the new address.
+    public func updateConnectionAddress(
+        _ endpointID: UUID,
+        in bookmarkID: UUID,
+        url: URL,
+        label: String?
+    ) async -> Bool {
+        await mutateConnectionAddresses(for: bookmarkID) { bookmark in
+            bookmark.updateEndpoint(id: endpointID, url: url, label: label)
+        }
+    }
+
+    public func selectConnectionAddress(
+        _ endpointID: UUID,
+        for bookmarkID: UUID
+    ) async -> Bool {
+        await mutateConnectionAddresses(for: bookmarkID) { bookmark in
+            bookmark.setActiveEndpoint(id: endpointID)
+        }
+    }
+
+    public func removeConnectionAddress(
+        _ endpointID: UUID,
+        from bookmarkID: UUID
+    ) async -> Bool {
+        await mutateConnectionAddresses(for: bookmarkID) { bookmark in
+            bookmark.removeEndpoint(id: endpointID)
+        }
+    }
+
+    private func mutateConnectionAddresses(
+        for bookmarkID: UUID,
+        _ mutate: (inout ServerBookmark) -> Bool
+    ) async -> Bool {
+        guard let repository,
+              var saved = bookmarks.first(where: { $0.id == bookmarkID }) else {
+            return false
+        }
+
+        let previousURL = saved.baseURL
+        guard mutate(&saved) else { return false }
+
+        do {
+            try repository.save(saved)
+        } catch {
+            banner = "Could not save addresses: \(error.localizedDescription)"
+            return false
+        }
+
+        reloadBookmarks()
+        guard activeServer?.id == bookmarkID else { return true }
+        activeServer = saved
+
+        if isConnected {
+            if previousURL != saved.baseURL {
+                await connect(to: saved, silently: true)
+            } else {
+                connectionState = .connected(saved)
+            }
+        }
+        return true
+    }
+
     // MARK: - Discovery
 
     public func startDiscovery() {

@@ -102,6 +102,37 @@ public struct ServerBookmark: Identifiable, Codable, Hashable, Sendable {
         _ = addEndpoint(url: url, kind: kind, addedByUser: true, makeActive: true)
     }
 
+    /// Changes a saved endpoint's address or label without affecting its
+    /// identity. Changing the URL records it as user-edited and clears its
+    /// connection history, since the previous result no longer applies.
+    @discardableResult
+    public mutating func updateEndpoint(
+        id: UUID,
+        url: URL,
+        label: String?
+    ) -> Bool {
+        guard let index = endpoints.firstIndex(where: { $0.id == id }),
+              !endpoints.contains(where: { $0.id != id && $0.url == url }) else {
+            return false
+        }
+
+        let trimmedLabel = label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedLabel = trimmedLabel?.isEmpty == false ? trimmedLabel : nil
+        let urlChanged = endpoints[index].url != url
+        endpoints[index].url = url
+        endpoints[index].label = resolvedLabel
+        if urlChanged {
+            endpoints[index].kind = .manual
+            endpoints[index].addedByUser = true
+            endpoints[index].lastSucceededAt = nil
+            endpoints[index].lastFailedAt = nil
+            if activeEndpointID == id {
+                baseURL = url
+            }
+        }
+        return true
+    }
+
     @discardableResult
     public mutating func removeEndpoint(id: UUID) -> Bool {
         guard endpoints.count > 1,

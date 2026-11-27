@@ -135,6 +135,23 @@ final class BookmarkRepositoryTests: XCTestCase {
         XCTAssertFalse(bookmark.removeEndpoint(id: first.id))
     }
 
+    func testUpdatingEndpointAddressKeepsActiveAddressInSync() {
+        let first = ServerEndpoint(url: URL(string: "http://one.local:8080")!, kind: .bonjour)
+        let second = ServerEndpoint(url: URL(string: "https://media.example.com")!, kind: .external)
+        var bookmark = ServerBookmark(name: "Home", baseURL: first.url, endpoints: [first, second])
+
+        let replacement = URL(string: "https://vpn.example.com")!
+        XCTAssertTrue(bookmark.updateEndpoint(id: first.id, url: replacement, label: "VPN"))
+        XCTAssertEqual(bookmark.baseURL, replacement)
+        XCTAssertEqual(bookmark.activeEndpoint?.url, replacement)
+        XCTAssertEqual(bookmark.activeEndpoint?.kind, .manual)
+        XCTAssertEqual(bookmark.activeEndpoint?.label, "VPN")
+        XCTAssertTrue(bookmark.activeEndpoint?.addedByUser == true)
+
+        XCTAssertFalse(bookmark.updateEndpoint(id: first.id, url: second.url, label: nil))
+        XCTAssertEqual(bookmark.baseURL, replacement)
+    }
+
     func testMigrationsAreIdempotent() throws {
         let queue = try DatabaseQueue()
         _ = try AppDatabase(queue)

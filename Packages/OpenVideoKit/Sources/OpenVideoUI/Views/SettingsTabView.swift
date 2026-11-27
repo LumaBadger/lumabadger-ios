@@ -23,7 +23,15 @@ public struct SettingsTabView: View {
                 Section("Connection") {
                     if let server = app.activeServer {
                         LabeledContent("Server", value: server.name)
-                        LabeledContent("Address", value: server.baseURL.absoluteString)
+                        NavigationLink {
+                            ConnectionAddressesView(bookmarkID: server.id)
+                        } label: {
+                            LabeledContent(
+                                "Connection Address",
+                                value: server.activeEndpoint?.displayName
+                                    ?? server.baseURL.absoluteString
+                            )
+                        }
                         Button("Re-pair…") { showingPairing = true }
                         Button("Disconnect", role: .destructive) { app.disconnect() }
                     } else {
