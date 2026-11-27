@@ -45,6 +45,17 @@ public final class NowPlayingController {
     )
     #endif
 
+    public func deactivateAudioSession() {
+        #if os(iOS)
+        Self.audioSessionQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(
+                false,
+                options: .notifyOthersOnDeactivation
+            )
+        }
+        #endif
+    }
+
     public func activate(
         title: String,
         duration: Double,
@@ -83,6 +94,12 @@ public final class NowPlayingController {
         stopObservingAudioSession()
         infoCenter.nowPlayingInfo = nil
         infoCenter.playbackState = .stopped
+        commandCenter.playCommand.isEnabled = false
+        commandCenter.pauseCommand.isEnabled = false
+        commandCenter.togglePlayPauseCommand.isEnabled = false
+        commandCenter.skipForwardCommand.isEnabled = false
+        commandCenter.skipBackwardCommand.isEnabled = false
+        commandCenter.changePlaybackPositionCommand.isEnabled = false
     }
 
     private func startObservingAudioSession() {
@@ -159,6 +176,13 @@ public final class NowPlayingController {
     private func configureCommandsIfNeeded() {
         guard !configured else { return }
         configured = true
+
+        commandCenter.playCommand.removeTarget(nil)
+        commandCenter.pauseCommand.removeTarget(nil)
+        commandCenter.togglePlayPauseCommand.removeTarget(nil)
+        commandCenter.skipForwardCommand.removeTarget(nil)
+        commandCenter.skipBackwardCommand.removeTarget(nil)
+        commandCenter.changePlaybackPositionCommand.removeTarget(nil)
 
         commandCenter.playCommand.isEnabled = true
         commandCenter.pauseCommand.isEnabled = true

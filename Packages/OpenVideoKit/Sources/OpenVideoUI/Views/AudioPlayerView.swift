@@ -97,6 +97,16 @@ public struct AudioPlayerView: View {
                             .font(.caption)
                             .foregroundStyle(.red)
                             .multilineTextAlignment(.center)
+                        Button("Retry") {
+                            Task {
+                                await controller.retry()
+                                if controller.status == .ready, controller.suggestedStart != nil {
+                                    showResumePrompt = true
+                                }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .padding(.top, 4)
                     } else if controller.status == .loading {
                         ProgressView()
                             .padding(.top, 4)
@@ -159,6 +169,13 @@ public struct AudioPlayerView: View {
                 }
                 .foregroundStyle(.white)
 
+                if controller.hasEnded {
+                    Button("Play Again") {
+                        controller.start(from: 0)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+
                 Spacer(minLength: 0)
             }
             .padding(24)
@@ -169,11 +186,6 @@ public struct AudioPlayerView: View {
                 showResumePrompt = true
             } else if controller.status == .ready {
                 controller.start(from: 0)
-            }
-        }
-        .onChange(of: controller.hasEnded) { _, ended in
-            if ended {
-                dismiss()
             }
         }
         .onDisappear {

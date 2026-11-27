@@ -123,6 +123,9 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 
 - Publish current track information to MPNowPlayingInfoCenter.default().nowPlayingInfo.
 - Wire playback commands (play, pause, toggle, skip) to MPRemoteCommandCenter.shared().
+- Activate the `.playback` audio session for video as well as audio, and deactivate it with `.notifyOthersOnDeactivation` when the player closes.
+- Observe `AVPlayerItem.status == .failed`, `AVPlayerItemFailedToPlayToEndTime`, and `AVPlayerItemPlaybackStalled` to surface a retry path. Detect end of playback with `AVPlayerItemDidPlayToEndTime`, not by comparing the clock to the duration.
+- Serialize history heartbeats so an older in-flight update cannot overwrite a newer pause or dismissal position.
 
 ### 4.4 Persistence with GRDB.swift
 

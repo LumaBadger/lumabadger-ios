@@ -40,6 +40,57 @@ final class PlaybackControllerTests: XCTestCase {
         controller.seek(to: -30)
         XCTAssertEqual(controller.currentTime, 0)
     }
+
+    func testRetryIsIgnoredBeforeFailure() async {
+        let controller = makeController()
+        await controller.retry()
+        XCTAssertEqual(controller.status, .idle)
+    }
+
+    func testRetryRecoversAfterPreparationFailure() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+
+        PlayerMockURLProtocol.handler = { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        await controller.prepare()
+
+        guard case .failed = controller.status else {
+            return XCTFail("Expected preparation to fail")
+        }
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            let body: String
+            if url.path.hasSuffix("/playback/session") {
+                body = """
+                {"mode":"hls","playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "duration_seconds":600,"resume_position_seconds":0}
+                """
+            } else if url.path.contains("/media/") {
+                body = #"{"format_name":"mp4","duration_seconds":600,"streams":[]}"#
+            } else {
+                body = #"{"items":[]}"#
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(body.utf8))
+        }
+
+        await controller.retry()
+        XCTAssertEqual(controller.status, .ready)
+    }
 }
 
 final class ResumeStartTests: XCTestCase {

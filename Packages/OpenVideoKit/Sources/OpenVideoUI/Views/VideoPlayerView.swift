@@ -66,14 +66,41 @@ public struct VideoPlayerView: View {
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
-                    Button("Close") { dismiss() }
+                    HStack(spacing: 12) {
+                        Button("Retry") {
+                            Task {
+                                await controller.retry()
+                                if controller.status == .ready, controller.suggestedStart != nil {
+                                    showResumePrompt = true
+                                }
+                            }
+                        }
                         .buttonStyle(.borderedProminent)
+                        Button("Close") { dismiss() }
+                            .buttonStyle(.bordered)
+                    }
                 }
                 .padding(24)
             } else if controller.status == .loading {
                 ProgressView("Preparing stream…")
                     .tint(.white)
                     .foregroundStyle(.white)
+            } else if controller.hasEnded {
+                VStack(spacing: 12) {
+                    Label("Finished", systemImage: "checkmark.circle.fill")
+                        .font(.headline)
+                    HStack(spacing: 12) {
+                        Button("Play Again") {
+                            controller.start(from: 0)
+                            scheduleAutoHide()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("Close") { dismiss() }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                .padding(24)
+                .foregroundStyle(.white)
             }
 
             if controlsVisible {
@@ -100,7 +127,10 @@ public struct VideoPlayerView: View {
         }
         .onChange(of: controller.hasEnded) { _, ended in
             if ended {
-                dismiss()
+                hideTask?.cancel()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    controlsVisible = true
+                }
             }
         }
         .onDisappear {

@@ -90,7 +90,8 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
   - Watched < 30 seconds: Do not trigger resume prompt; start from beginning.
   - Watched 30s to 90%: Display resume prompt with saved timestamp.
   - Watched > 90%: Mark as completed.
-- **Heartbeat:** Sends a progress update ping (`PUT /api/v1/history/{media_id}`) every 15 seconds, when paused, and upon view dismissal.
+- **Heartbeat:** Sends a progress update ping (`PUT /api/v1/history/{media_id}`) every 15 seconds, when paused, and upon view dismissal. Updates are serialized so an older request cannot overwrite a newer pause position.
+- **Playback Resilience:** Fatal player-item errors and playback stalls surface a Retry action that recreates the item at the current position. End of playback is detected from AVPlayerItem notifications and offers Play Again instead of dismissing the screen. Playback activates the shared audio session (video and audio) and deactivates it when the player closes.
 - **Playback Negotiation:**
   1. Client sends `POST /api/v1/playback/session`.
   2. Server responds with mode (`direct` or `hls`), playback URL, available WebVTT subtitle tracks, and resume timestamp.

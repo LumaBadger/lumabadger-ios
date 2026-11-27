@@ -56,6 +56,11 @@ public final class PlaybackController {
     private var remoteConfigured = false
     private var wasPlayingBeforeInterruption = false
     private var startGeneration = 0
+    private var itemGeneration = 0
+    private var itemObservers: [NSKeyValueObservation] = []
+    private var notificationObservers: [NSObjectProtocol] = []
+    private var stallTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
 
     public init(
         mediaID: String,
@@ -75,9 +80,6 @@ public final class PlaybackController {
         self.staleMediaResolver = staleMediaResolver
         player.allowsExternalPlayback = true
         player.preventsDisplaySleepDuringVideoPlayback = true
-        if isAudio {
-            nowPlaying.configureAudioSession()
-        }
     }
 
     // MARK: - Loading
@@ -89,7 +91,9 @@ public final class PlaybackController {
 
         if let localURL {
             let asset = AVURLAsset(url: localURL)
-            player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+            let item = AVPlayerItem(asset: asset)
+            player.replaceCurrentItem(with: item)
+            observe(item)
             if let loaded = try? await asset.load(.duration) {
                 let seconds = loaded.seconds
                 if seconds.isFinite, seconds > 0 {
@@ -97,6 +101,7 @@ public final class PlaybackController {
                 }
             }
             await loadAudioTracks()
+            if case .failed = status { return }
             status = .ready
             return
         }
@@ -108,6 +113,7 @@ public final class PlaybackController {
 
         do {
             try await loadRemoteSession(using: client, allowStaleRetry: true)
+            if case .failed = status { return }
             status = .ready
         } catch let error as APIError where error.isUnsupportedMedia {
             status = .failed(
@@ -126,12 +132,8 @@ public final class PlaybackController {
     }
 
     private func loadRemoteSession(using client: OpenVideoAPIClient, allowStaleRetry: Bool) async throws {
-        let details: MediaDetails?
-        do {
-            details = try await client.mediaDetails(mediaID: mediaID)
-        } catch let error as APIError where error.isNotFound && allowStaleRetry {
-            details = nil
-        }
+        async let detailsValue: MediaDetails? = try? await client.mediaDetails(mediaID: mediaID)
+        async let historyValue: [HistoryEntry]? = try? await client.history()
 
         let session: PlaybackSession
         do {
@@ -144,6 +146,7 @@ public final class PlaybackController {
             return try await loadRemoteSession(using: client, allowStaleRetry: false)
         }
 
+        let details = await detailsValue
         self.session = session
         duration = session.durationSeconds ?? details?.durationSeconds ?? 0
         videoAspectRatio = details?.displayAspectRatio
@@ -153,7 +156,7 @@ public final class PlaybackController {
 
         var resume = session.resumePositionSeconds
         if resume == nil,
-           let history = try? await client.history(),
+           let history = await historyValue,
            let entry = history.first(where: { $0.mediaID == mediaID }) {
             resume = entry.positionSeconds
         }
@@ -169,8 +172,25 @@ public final class PlaybackController {
         }
 
         let asset = makeAsset(for: session.url)
-        player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+        let item = AVPlayerItem(asset: asset)
+        player.replaceCurrentItem(with: item)
+        observe(item)
         await loadAudioTracks()
+    }
+
+    /// Recreates the player item after a fatal item error, keeping the current
+    /// position so a transient network failure does not restart the video.
+    public func retry() async {
+        guard case .failed = status else { return }
+        let resume = currentTime
+        teardownItem()
+        status = .idle
+        hasEnded = false
+        isBuffering = false
+        await prepare()
+        if status == .ready, resume > 0 {
+            start(from: resume)
+        }
     }
 
     private func fallbackSubtitles(from details: MediaDetails?) -> [SubtitleTrack] {
@@ -197,6 +217,7 @@ public final class PlaybackController {
         let generation = startGeneration
         didStart = true
         hasEnded = false
+        suggestedStart = nil
         lastHeartbeatPosition = seconds
         currentTime = seconds
         isPlaying = true
@@ -208,6 +229,7 @@ public final class PlaybackController {
                 self.player.play()
             }
         }
+        nowPlaying.configureAudioSession()
         nowPlaying.activate(
             title: title,
             duration: duration,
@@ -224,6 +246,7 @@ public final class PlaybackController {
             start(from: 0)
             return
         }
+        nowPlaying.configureAudioSession()
         player.play()
         isPlaying = true
         nowPlaying.update(position: currentTime, duration: duration, isPlaying: true)
@@ -235,6 +258,10 @@ public final class PlaybackController {
         player.pause()
         isPlaying = false
         updateCurrentTime()
+        stopTicker()
+        stallTask?.cancel()
+        stallTask = nil
+        isBuffering = false
         sendHeartbeat()
         nowPlaying.update(position: currentTime, duration: duration, isPlaying: false)
     }
@@ -247,7 +274,12 @@ public final class PlaybackController {
         guard status == .ready else { return }
         let upperBound = duration > 0 ? duration : seconds
         currentTime = max(0, min(seconds, upperBound))
-        player.seek(to: CMTime(seconds: currentTime, preferredTimescale: 600))
+        let tolerance = CMTime(seconds: 0.25, preferredTimescale: 600)
+        player.seek(
+            to: CMTime(seconds: currentTime, preferredTimescale: 600),
+            toleranceBefore: tolerance,
+            toleranceAfter: tolerance
+        )
         nowPlaying.update(position: currentTime, duration: duration, isPlaying: isPlaying)
     }
 
@@ -267,11 +299,13 @@ public final class PlaybackController {
             updateCurrentTime()
             pause()
         }
-        ticker?.cancel()
-        ticker = nil
+        stopTicker()
+        stallTask?.cancel()
+        stallTask = nil
         player.pause()
-        player.replaceCurrentItem(with: nil)
+        teardownItem()
         nowPlaying.deactivate()
+        nowPlaying.deactivateAudioSession()
 
         if let sessionID = session?.sessionID, let api = client {
             Task {
@@ -350,7 +384,7 @@ public final class PlaybackController {
     // MARK: - Heartbeat
 
     private func startTicker() {
-        guard ticker == nil else { return }
+        guard ticker == nil, !hasEnded else { return }
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
@@ -360,11 +394,25 @@ public final class PlaybackController {
         }
     }
 
+    private func stopTicker() {
+        ticker?.cancel()
+        ticker = nil
+    }
+
     private func tick() {
-        guard status == .ready else { return }
+        guard status == .ready, !hasEnded else {
+            stopTicker()
+            return
+        }
         updateCurrentTime()
         isPlaying = player.timeControlStatus == .playing
         isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+
+        if isPlaying {
+            stallTask?.cancel()
+            stallTask = nil
+            isBuffering = false
+        }
 
         if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0 {
             videoAspectRatio = Double(size.width / size.height)
@@ -379,12 +427,7 @@ public final class PlaybackController {
             nowPlaying.update(position: currentTime, duration: duration, isPlaying: true)
         }
 
-        if !hasEnded, duration > 0, currentTime >= duration - 0.5, !isPlaying {
-            hasEnded = true
-            currentTime = duration
-            sendHeartbeat()
-            nowPlaying.update(position: duration, duration: duration, isPlaying: false)
-        } else if isPlaying, currentTime - lastHeartbeatPosition >= 15 {
+        if isPlaying, currentTime - lastHeartbeatPosition >= 15 {
             sendHeartbeat()
         }
     }
@@ -398,12 +441,139 @@ public final class PlaybackController {
 
     private func sendHeartbeat() {
         guard didStart, duration > 0, let api = client else { return }
-        let position = min(currentTime, duration)
+        let position = min(currentTime, max(duration, 0))
         lastHeartbeatPosition = position
         let mediaID = mediaID
-        Task {
+        let duration = duration
+        let previous = heartbeatTask
+        heartbeatTask = Task {
+            if let previous {
+                await previous.value
+            }
             try? await api.updateHistory(mediaID: mediaID, position: position, duration: duration)
         }
+    }
+
+    private func observe(_ item: AVPlayerItem) {
+        teardownObservers()
+        itemGeneration += 1
+        let generation = itemGeneration
+
+        itemObservers.append(
+            item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                let message = item.error?.localizedDescription
+                    ?? "The media could not be played. Check the server and try again."
+                Task { @MainActor [weak self] in
+                    guard let self, self.itemGeneration == generation else { return }
+                    self.fail(message)
+                }
+            }
+        )
+
+        let center = NotificationCenter.default
+        notificationObservers.append(
+            center.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.itemGeneration == generation else { return }
+                    self.handleDidPlayToEnd()
+                }
+            }
+        )
+        notificationObservers.append(
+            center.addObserver(
+                forName: .AVPlayerItemFailedToPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak self] notification in
+                let message = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?
+                    .localizedDescription ?? "Playback stopped unexpectedly. Try again."
+                Task { @MainActor [weak self] in
+                    guard let self, self.itemGeneration == generation else { return }
+                    self.fail(message)
+                }
+            }
+        )
+        notificationObservers.append(
+            center.addObserver(
+                forName: .AVPlayerItemPlaybackStalled,
+                object: item,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.itemGeneration == generation else { return }
+                    self.handleStall()
+                }
+            }
+        )
+    }
+
+    private func teardownObservers() {
+        itemObservers.forEach { $0.invalidate() }
+        itemObservers.removeAll()
+        for observer in notificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        notificationObservers.removeAll()
+    }
+
+    private func teardownItem() {
+        teardownObservers()
+        itemGeneration += 1
+        player.replaceCurrentItem(with: nil)
+    }
+
+    private func fail(_ message: String) {
+        guard status == .ready || status == .loading else { return }
+        stopTicker()
+        stallTask?.cancel()
+        stallTask = nil
+        player.pause()
+        updateCurrentTime()
+        isPlaying = false
+        isBuffering = false
+        status = .failed(message)
+        sendHeartbeat()
+        nowPlaying.update(position: currentTime, duration: duration, isPlaying: false)
+    }
+
+    private func handleStall() {
+        guard status == .ready, !hasEnded else { return }
+        isBuffering = true
+        stallTask?.cancel()
+        stallTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, let self else { return }
+            guard self.status == .ready,
+                  self.player.timeControlStatus != .playing,
+                  !self.hasEnded else {
+                return
+            }
+            self.fail("Playback stalled. Check your connection and try again.")
+        }
+    }
+
+    private func handleDidPlayToEnd() {
+        guard status == .ready, !hasEnded else { return }
+        hasEnded = true
+        isPlaying = false
+        isBuffering = false
+        stopTicker()
+        stallTask?.cancel()
+        stallTask = nil
+        if duration <= 0, let seconds = player.currentItem?.duration.seconds,
+           seconds.isFinite, seconds > 0 {
+            duration = seconds
+        }
+        if duration > 0 {
+            currentTime = duration
+        }
+        sendHeartbeat()
+        nowPlaying.update(position: currentTime, duration: duration, isPlaying: false)
     }
 
     // MARK: - Helpers
