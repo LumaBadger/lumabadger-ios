@@ -117,9 +117,9 @@ public struct SettingsTabView: View {
                     Text("Watch History")
                 } footer: {
                     if historyCleared {
-                        Text("Watch history cleared for this device.")
+                        Text("Watch history cleared on the server.")
                     } else {
-                        Text("Removes watch progress from the server for this device only. Other paired devices keep their own history.")
+                        Text("Removes watch progress for every item from the server. All paired devices share this history.")
                     }
                 }
 
@@ -196,7 +196,7 @@ public struct SettingsTabView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Watch progress for every item will be removed from the server for this device only. Your other paired devices are not affected.")
+                Text("Watch progress for every item will be removed from the server. All paired devices share this history.")
             }
             .alert(
                 "Could Not Clear History",

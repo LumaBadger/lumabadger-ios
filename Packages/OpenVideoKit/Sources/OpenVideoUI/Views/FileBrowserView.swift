@@ -167,8 +167,8 @@ public struct FileBrowserView: View {
             } footer: {
                 Text(
                     model.isLoading && model.listing != nil
-                        ? "Showing the cached listing while the server refreshes…"
-                        : "Listings are cached on this device and refresh when you return. Pull to refresh for new files."
+                        ? "Showing the current listing while the server refreshes…"
+                        : "The last loaded listing stays visible while the server refreshes. Pull to refresh for new files."
                 )
             }
         }

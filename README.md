@@ -136,7 +136,7 @@ TabView
 │   ├── Server Selection / pairing (or auto-connect default)
 │   ├── Last visited folder restored on launch
 │   ├── Source Directory List (Movies, Home Videos, Audio)
-│   └── Folder / File Grid View (Async thumbnails, unplayed badges, progress bars)
+│   └── Folder / File List View (Async thumbnails, unplayed badges, progress bars)
 ├── Tab 2: "Downloads"
 │   └── Offline media manager (conversion progress, storage usage, play, delete)
 └── Tab 3: "Settings"
