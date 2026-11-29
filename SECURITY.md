@@ -1,0 +1,68 @@
+# Security Policy
+
+## Supported Versions
+
+Security fixes target the latest release line. Older releases may not receive
+backports; update to the latest version before reporting an issue that is
+already fixed.
+
+| Version | Supported |
+|---------|-----------|
+| 1.0.x   | Yes       |
+
+## Reporting a Vulnerability
+
+Please report security issues privately. Do not open a public issue, pull
+request, or discussion for a vulnerability.
+
+Preferred: use GitHub's private vulnerability reporting for this repository
+(Security tab, "Report a vulnerability"). If that is unavailable, email
+jesse@almanrode.com.
+
+Include, when you can:
+
+- The affected version or commit.
+- Steps to reproduce, with the smallest configuration that shows the issue.
+- The impact you observed and any proof of concept.
+- Whether the issue requires a malicious server, a local network attacker, or
+  physical device access.
+
+We aim to acknowledge reports within 5 business days and to keep you informed
+as a fix is developed. Please allow reasonable time to remediate before public
+disclosure, and coordinate disclosure timing with the maintainer.
+
+## Scope
+
+This repository is the iOS and iPadOS client. In scope:
+
+- Handling of pairing tokens, server credentials, and saved connection data.
+- Trust decisions during Bonjour discovery, connection address selection, and
+  server identity verification.
+- Local file handling for downloads and converted artifacts.
+- Playback URL construction and authenticated media requests.
+- StoreKit transaction verification.
+
+Out of scope:
+
+- Vulnerabilities in OpenVideo Server itself; report those to the server
+  project.
+- Vulnerabilities in iOS, AVFoundation, or other Apple frameworks; report those
+  to Apple.
+- Issues that require a jailbroken device or an attacker who already controls
+  the device.
+
+## Client Trust Model
+
+The client connects to a user-hosted server. It verifies the saved server's
+stable `serverId` before sending a pairing token and never silently downgrades
+HTTPS to HTTP. A malicious or compromised server can serve arbitrary media; the
+client does not sandbox server-provided content beyond normal AVFoundation and
+URLSession behavior. Treat servers you do not control with the same caution you
+would apply to any remote media source.
+
+## Dependency Security
+
+Third-party dependencies are pinned in `Packages/OpenVideoKit/Package.resolved`
+and listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Report a dependency vulnerability that affects this client through the private
+channel above as well.
