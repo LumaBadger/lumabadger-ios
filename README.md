@@ -13,7 +13,7 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 - **Native AVPlayer Controls:** Utilize Apple’s AVFoundation framework for butter-smooth scrubbing, AirPlay 2, Picture-in-Picture (PiP), and native WebVTT subtitle support.
 - **Audio & Offline Support:** Stream music/audio files with background audio playback and Lock Screen controls; download original media files when AVFoundation supports them, or ask a capable server to convert unsupported containers for offline playback.
 - **Progress at a Glance:** Browse marks videos that have never been played and shows a thumbnail progress bar for partially watched videos, so a separate History tab is unnecessary.
-- **Zero Paywalls:** All streaming and utility features are 100% free and open source. Includes optional "Buy Me a Coffee" tips via StoreKit 2.
+- **Zero Paywalls:** All streaming and utility features are free with no feature gating. Includes optional "Buy Me a Coffee" tips via StoreKit 2. The source code is licensed under Apache-2.0; see [License and Contributing](#10-license-and-contributing).
 
 ---
 
@@ -160,5 +160,16 @@ TabView
 - **Refresh without polling:** When the app becomes active, the network path changes, or a connection attempt fails, the client re-resolves the saved Bonjour service and merges any new LAN addresses whose `serverId` matches. It does not run arbitrary periodic background polling; iOS does not guarantee it.
 - **Settings management:** Connection Addresses lets the user select, add, edit, or remove a saved address without re-pairing. Changing the active address reconnects through the normal identity-checked flow, so the existing pairing token remains valid.
 - **Server contract dependency:** Advertised external addresses require server support for `network.advertised_urls` and authenticated `GET /api/v1/server/endpoints`. Until the server implements that contract, the client keeps existing single-address behavior and treats an unsupported endpoint response as no additional addresses.
+
+---
+
+## 10. License and Contributing
+
+- **License:** The source is licensed under the [Apache License 2.0](LICENSE). The [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) list attribution, including GRDB.swift (MIT).
+- **Trademarks:** The Apache-2.0 license covers the code, not the OpenVideo name, logo, or app icon. See [TRADEMARK.md](TRADEMARK.md).
+- **Contributing:** Contributions are accepted under the inbound Apache-2.0 license and require a Developer Certificate of Origin sign-off (`git commit -s`). See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Security:** Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- **Community:** Participation follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
+
 
 
