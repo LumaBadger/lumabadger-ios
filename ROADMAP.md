@@ -27,13 +27,13 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 ## 2. Licensing and Project Hygiene
 
-- [ ] Add the Apache-2.0 `LICENSE` file.
-- [ ] Add `NOTICE` or a third-party acknowledgements file, including GRDB.
-- [ ] Add a short trademark policy: code is open; the OpenVideo name and icon are not automatically licensed.
-- [ ] Add `CONTRIBUTING.md` with a DCO or CLA decision.
-- [ ] Add `SECURITY.md` with a vulnerability reporting path.
-- [ ] Optionally add `CODE_OF_CONDUCT.md`.
-- [ ] Update README wording so the open-source claim matches the actual license.
+- [x] Add the Apache-2.0 `LICENSE` file.
+- [x] Add `NOTICE` or a third-party acknowledgements file, including GRDB.
+- [x] Add a short trademark policy: code is open; the OpenVideo name and icon are not automatically licensed.
+- [x] Add `CONTRIBUTING.md` with a DCO or CLA decision.
+- [x] Add `SECURITY.md` with a vulnerability reporting path.
+- [x] Optionally add `CODE_OF_CONDUCT.md`.
+- [x] Update README wording so the open-source claim matches the actual license.
 
 ## 3. Continuous Integration
 
@@ -182,7 +182,7 @@ xcodebuild archive \
 ## 10. Definition of Done for v1.0
 
 - [ ] `main` is protected and required CI passes on a clean checkout.
-- [ ] Apache-2.0 license and project hygiene files are present.
+- [x] Apache-2.0 license and project hygiene files are present.
 - [ ] Privacy manifest, privacy policy, and support page are published.
 - [ ] App Store Connect record, IAPs, and signing assets are ready.
 - [ ] A demo server and review notes are available for App Review.
