@@ -114,6 +114,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Present video playback in a full-screen cover (audio remains a sheet). All four orientations are declared in `Info.plist`; do not lock the app to landscape. Let portrait videos play vertically and landscape videos fill the screen as the device rotates.
 - Subtitle overlays (WebVTT) must be pinned relative to the letterboxed video display rect, not floating outside the visible frame.
 - The player’s captions control must toggle subtitles on/off during a session: tapping turns them off when visible, or restores the last selected track (falling back to the first advertised track) when turning them on. Long-pressing reveals the per-track list. Keep caption state off and surface an on-screen message when a track fails to load.
+- Keep the captions control visible even when no tracks are available, and explain why on tap. Pass the browser’s advertised `subtitleCount` into the player so a server listing tracks that the playback session omits produces an explicit message rather than a missing button.
 
 ### 4.3 Background Audio & Now Playing
 

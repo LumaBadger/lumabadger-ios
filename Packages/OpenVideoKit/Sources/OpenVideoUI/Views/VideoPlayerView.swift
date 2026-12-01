@@ -13,7 +13,10 @@ public struct VideoPlayerView: View {
     @State private var scrubPosition: Double = 0
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
+    @State private var subtitleNotice: String?
+    @State private var subtitleNoticeTask: Task<Void, Never>?
     @State private var pictureInPicture = PictureInPictureController()
+    private let subtitleHint: Int?
 
     public init(
         mediaID: String,
@@ -21,8 +24,10 @@ public struct VideoPlayerView: View {
         client: OpenVideoAPIClient? = nil,
         quality: String? = nil,
         localURL: URL? = nil,
+        subtitleHint: Int? = nil,
         staleMediaResolver: (@MainActor () async -> String?)? = nil
     ) {
+        self.subtitleHint = subtitleHint
         _controller = State(
             initialValue: PlaybackController(
                 mediaID: mediaID,
@@ -58,14 +63,12 @@ public struct VideoPlayerView: View {
             )
             .ignoresSafeArea()
 
-            if let subtitleError = controller.subtitleError, controlsVisible {
+            if let subtitleBannerText, controlsVisible {
                 VStack {
                     HStack(spacing: 8) {
                         Image(systemName: "captions.bubble")
-                        Text("Subtitles could not be loaded.")
-                        Text(subtitleError)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(2)
+                        Text(subtitleBannerText)
+                            .lineLimit(3)
                     }
                     .font(.footnote)
                     .padding(.horizontal, 14)
@@ -156,6 +159,7 @@ public struct VideoPlayerView: View {
         }
         .onDisappear {
             hideTask?.cancel()
+            subtitleNoticeTask?.cancel()
             controller.finish()
         }
         .confirmationDialog(
@@ -339,7 +343,18 @@ public struct VideoPlayerView: View {
 
     @ViewBuilder
     private var subtitleMenu: some View {
-        if !controller.subtitles.isEmpty {
+        if controller.subtitles.isEmpty {
+            Button {
+                showSubtitleNotice()
+            } label: {
+                Image(systemName: "captions.bubble")
+                    .font(.headline)
+                    .padding(10)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .opacity(0.45)
+            }
+            .accessibilityLabel("No subtitles available")
+        } else {
             Menu {
                 Button {
                     Task { await controller.selectSubtitle(nil) }
@@ -371,6 +386,28 @@ public struct VideoPlayerView: View {
                 Task { await controller.toggleSubtitles() }
             }
             .accessibilityLabel(controller.isSubtitlesEnabled ? "Turn off subtitles" : "Turn on subtitles")
+        }
+    }
+
+    private var subtitleBannerText: String? {
+        if let error = controller.subtitleError {
+            return "Subtitles could not be loaded. \(error)"
+        }
+        return subtitleNotice
+    }
+
+    @MainActor
+    private func showSubtitleNotice() {
+        subtitleNoticeTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            subtitleNotice = SubtitleAvailability.unavailableMessage(reportedCount: subtitleHint)
+        }
+        subtitleNoticeTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                subtitleNotice = nil
+            }
         }
     }
 
