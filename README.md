@@ -94,7 +94,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 - **Playback Resilience:** Fatal player-item errors and playback stalls surface a Retry action that recreates the item at the current position. End of playback is detected from AVPlayerItem notifications and offers Play Again instead of dismissing the screen. Playback activates the shared audio session (video and audio) and deactivates it when the player closes.
 - **Playback Negotiation:**
   1. Client sends `POST /api/v1/playback/session`.
-  2. Server responds with mode (`direct` or `hls`), playback URL, available WebVTT subtitle tracks, and resume timestamp.
+  2. Server responds with mode (`direct` or `hls`), playback URL, a `subtitle_tracks` array (embedded and sidecar WebVTT tracks), and resume timestamp. Sidecar tracks use `/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`; embedded tracks use the probe stream index.
   3. Client binds the URL directly to `AVPlayer`.
 - **History & Progress:** There is no separate History tab. Browse reloads history after playback and on revision changes, marking videos with no history entry as "Unplayed" and drawing a thumbnail progress bar for partially watched videos. History can be cleared from Settings.
 - **Directory Pagination:** Source and opaque-directory listings use the server's `cursor` pages, append the next page as the browser reaches the end, and drop duplicate media IDs. The legacy path listing and the root source list return complete responses, so they are not paginated.

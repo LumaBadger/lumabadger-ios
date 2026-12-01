@@ -11,6 +11,7 @@ private struct PlaybackSessionResponse: Decodable {
     var sessionId: String?
     var videoEncoder: String?
     var subtitles: [SubtitleTrack]?
+    var subtitleTracks: [SubtitleTrack]?
     var resumePositionSeconds: Double?
     var durationSeconds: Double?
 }
@@ -166,7 +167,7 @@ public struct OpenVideoAPIClient: Sendable {
             url: absoluteURL(from: url),
             sessionID: response.sessionId,
             videoEncoder: response.videoEncoder,
-            subtitles: response.subtitles ?? [],
+            subtitles: response.subtitleTracks ?? response.subtitles ?? [],
             resumePositionSeconds: response.resumePositionSeconds,
             durationSeconds: response.durationSeconds
         )

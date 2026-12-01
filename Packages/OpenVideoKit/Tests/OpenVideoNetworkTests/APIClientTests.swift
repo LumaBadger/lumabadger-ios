@@ -427,6 +427,47 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.resumePositionSeconds, 120)
     }
 
+    func testPlaybackSessionDecodesEmbeddedAndSidecarTracks() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
+            return self.response(for: request, json: #"""
+            {
+              "media_id": "media-1",
+              "mode": "direct",
+              "stream_url": "/api/v1/media/media-1/stream",
+              "subtitle_tracks": [
+                {
+                  "id": "4",
+                  "kind": "embedded",
+                  "language": "eng",
+                  "label": "English",
+                  "codec": "subrip",
+                  "url": "/api/v1/subtitles/media-1/4.vtt"
+                },
+                {
+                  "id": "sidecar:0",
+                  "kind": "sidecar",
+                  "language": "eng",
+                  "label": "Movie.eng",
+                  "codec": "srt",
+                  "url": "/api/v1/subtitles/media-1/sidecar/0.vtt"
+                }
+              ]
+            }
+            """#)
+        }
+
+        let session = try await makeClient().createPlaybackSession(mediaID: "media-1")
+        XCTAssertEqual(session.subtitles.map(\.id), ["4", "sidecar:0"])
+        XCTAssertEqual(session.subtitles.map(\.kind), [.embedded, .sidecar])
+        XCTAssertEqual(session.subtitles.map(\.codec), ["subrip", "srt"])
+        XCTAssertNil(session.subtitles[1].url.scheme)
+        XCTAssertEqual(
+            session.subtitles[1].url.relativeString,
+            "/api/v1/subtitles/media-1/sidecar/0.vtt"
+        )
+    }
+
     func testDirectPlaybackSessionDecodesStreamURL() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
