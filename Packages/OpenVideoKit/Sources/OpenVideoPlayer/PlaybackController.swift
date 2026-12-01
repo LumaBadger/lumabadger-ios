@@ -41,11 +41,17 @@ public final class PlaybackController {
         cues.last { $0.contains(currentTime) }?.text
     }
 
+    /// True when a subtitle track is selected and captions should be drawn.
+    public var isSubtitlesEnabled: Bool {
+        selectedSubtitleID != nil
+    }
+
     private let client: OpenVideoAPIClient?
     private let quality: String?
     private let localURL: URL?
     private let staleMediaResolver: (@MainActor () async -> String?)?
     private let subtitleLoader = SubtitleLoader()
+    private var preferredSubtitleID: String?
     private let nowPlaying = NowPlayingController()
     private var audioGroup: AVMediaSelectionGroup?
     private var session: PlaybackSession?
@@ -318,6 +324,18 @@ public final class PlaybackController {
 
     // MARK: - Subtitles
 
+    /// Toggles captions for the current video: off when already visible, or on
+    /// using the last selected track, falling back to the first advertised one.
+    public func toggleSubtitles() async {
+        let next = SubtitleSelection.nextSelection(
+            current: selectedSubtitleID,
+            preferred: preferredSubtitleID,
+            tracks: subtitles
+        )
+        guard next != selectedSubtitleID else { return }
+        await selectSubtitle(next)
+    }
+
     public func selectSubtitle(_ id: String?) async {
         subtitleError = nil
         guard let id else {
@@ -327,6 +345,7 @@ public final class PlaybackController {
         }
         guard let track = subtitles.first(where: { $0.id == id }) else { return }
         selectedSubtitleID = id
+        preferredSubtitleID = id
         do {
             let loaded = try await subtitleLoader.cues(
                 for: resolvedURL(track.url),
@@ -336,6 +355,8 @@ public final class PlaybackController {
             cues = loaded
         } catch {
             guard selectedSubtitleID == id else { return }
+            // Leave captions off so the control reflects that nothing is drawn.
+            selectedSubtitleID = nil
             cues = []
             subtitleError = error.localizedDescription
         }

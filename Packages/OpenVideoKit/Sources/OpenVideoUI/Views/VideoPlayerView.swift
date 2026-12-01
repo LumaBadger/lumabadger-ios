@@ -58,6 +58,27 @@ public struct VideoPlayerView: View {
             )
             .ignoresSafeArea()
 
+            if let subtitleError = controller.subtitleError, controlsVisible {
+                VStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "captions.bubble")
+                        Text("Subtitles could not be loaded.")
+                        Text(subtitleError)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(2)
+                    }
+                    .font(.footnote)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .foregroundStyle(.white)
+                    Spacer()
+                }
+                .padding(.top, 68)
+                .padding(.horizontal, 16)
+                .transition(.opacity)
+            }
+
             if case let .failed(message) = controller.status {
                 VStack(spacing: 12) {
                     Label("Playback Failed", systemImage: "exclamationmark.triangle.fill")
@@ -342,12 +363,14 @@ public struct VideoPlayerView: View {
                     }
                 }
             } label: {
-                Image(systemName: controller.selectedSubtitleID == nil ? "captions.bubble" : "captions.bubble.fill")
+                Image(systemName: controller.isSubtitlesEnabled ? "captions.bubble.fill" : "captions.bubble")
                     .font(.headline)
                     .padding(10)
                     .background(.ultraThinMaterial, in: Circle())
+            } primaryAction: {
+                Task { await controller.toggleSubtitles() }
             }
-            .accessibilityLabel("Subtitles")
+            .accessibilityLabel(controller.isSubtitlesEnabled ? "Turn off subtitles" : "Turn on subtitles")
         }
     }
 

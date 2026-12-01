@@ -10,7 +10,7 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 - **File-Browser Paradigm:** Browse media files cleanly by folder hierarchy instead of waiting for heavy library scrapes or catalog synchronizations.
 - **Universal Player:** Seamlessly play portrait (9:16 mobile videos), landscape (16:9 films/TV), square (1:1), and arbitrary aspect ratios with proper letterboxing/pillarboxing.
 - **Full-Screen Image Viewer:** Open images in a native full-screen cover with pinch-to-zoom, paging between images in the folder, and save-to-Photos.
-- **Native AVPlayer Controls:** Utilize Apple’s AVFoundation framework for butter-smooth scrubbing, AirPlay 2, Picture-in-Picture (PiP), and native WebVTT subtitle support.
+- **Native AVPlayer Controls:** Utilize Apple’s AVFoundation framework for butter-smooth scrubbing, AirPlay 2, Picture-in-Picture (PiP), and native WebVTT subtitle support. Tap the captions button to turn subtitles on or off mid-playback; long-press it to pick a specific track.
 - **Audio & Offline Support:** Stream music/audio files with background audio playback and Lock Screen controls; download original media files when AVFoundation supports them, or ask a capable server to convert unsupported containers for offline playback.
 - **Progress at a Glance:** Browse marks videos that have never been played and shows a thumbnail progress bar for partially watched videos, so a separate History tab is unnecessary.
 - **Zero Paywalls:** All streaming and utility features are free with no feature gating. Includes optional "Buy Me a Coffee" tips via StoreKit 2. The source code is licensed under Apache-2.0; see [License and Contributing](#10-license-and-contributing).
@@ -80,7 +80,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 3. **Full-Screen Orientation:** Browsing happens in whichever orientation the user holds their device. Video opens in a full-screen cover, and all four orientations are supported on iPhone and iPad. The app does not lock orientation, so rotating the device reflows the video:
    - Landscape videos fill the screen as the device rotates.
    - Portrait videos play vertically without forcing landscape orientation.
-4. **Subtitles & Controls Overlay:** Subtitle rendering stays positioned inside the safe bounds of the visible frame regardless of aspect ratio.
+4. **Subtitles & Controls Overlay:** Subtitle rendering stays positioned inside the safe bounds of the visible frame regardless of aspect ratio. The captions control toggles subtitles on/off with a tap (restoring the last used track, else the first available) and opens the track list on long press; loading failures surface an on-screen message.
 
 ---
 
