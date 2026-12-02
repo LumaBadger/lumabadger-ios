@@ -115,7 +115,8 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Subtitle overlays (WebVTT) must be pinned relative to the letterboxed video display rect, not floating outside the visible frame.
 - The player’s captions control must toggle subtitles on/off during a session: tapping turns them off when visible, or restores the last selected track (falling back to the first advertised track) when turning them on. Long-pressing reveals the per-track list. Keep caption state off and surface an on-screen message when a track fails to load.
 - Decode subtitle tracks from the playback session’s `subtitle_tracks` array (falling back to the legacy `subtitles` key). Use each track’s advertised `url` verbatim so sidecar tracks (`/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`) and embedded tracks both work; resolve relative URLs against the server base URL. Do not rebuild sidecar URLs from stream indices.
-- Keep the captions control visible even when no tracks are available, and explain why on tap. Pass the browser’s advertised `subtitleCount` into the player so a server listing tracks that the playback session omits produces an explicit message rather than a missing button.
+- Hide the captions control entirely when the playback session reports no subtitle tracks.
+- Do not expose an audio-track picker: the server does not support audio track selection, so AVPlayer’s exposed audible options must not be surfaced in the player UI.
 
 ### 4.3 Background Audio & Now Playing
 

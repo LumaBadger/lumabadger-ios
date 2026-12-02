@@ -80,7 +80,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 3. **Full-Screen Orientation:** Browsing happens in whichever orientation the user holds their device. Video opens in a full-screen cover, and all four orientations are supported on iPhone and iPad. The app does not lock orientation, so rotating the device reflows the video:
    - Landscape videos fill the screen as the device rotates.
    - Portrait videos play vertically without forcing landscape orientation.
-4. **Subtitles & Controls Overlay:** Subtitle rendering stays positioned inside the safe bounds of the visible frame regardless of aspect ratio. The captions control toggles subtitles on/off with a tap (restoring the last used track, else the first available) and opens the track list on long press; loading failures surface an on-screen message.
+4. **Subtitles & Controls Overlay:** Subtitle rendering stays positioned inside the safe bounds of the visible frame regardless of aspect ratio. The captions control appears only when the session advertises subtitle tracks; it toggles subtitles on/off with a tap (restoring the last used track, else the first available) and opens the track list on long press. Loading failures surface an on-screen message.
 
 ---
 

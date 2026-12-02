@@ -13,10 +13,7 @@ public struct VideoPlayerView: View {
     @State private var scrubPosition: Double = 0
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
-    @State private var subtitleNotice: String?
-    @State private var subtitleNoticeTask: Task<Void, Never>?
     @State private var pictureInPicture = PictureInPictureController()
-    private let subtitleHint: Int?
 
     public init(
         mediaID: String,
@@ -24,10 +21,8 @@ public struct VideoPlayerView: View {
         client: OpenVideoAPIClient? = nil,
         quality: String? = nil,
         localURL: URL? = nil,
-        subtitleHint: Int? = nil,
         staleMediaResolver: (@MainActor () async -> String?)? = nil
     ) {
-        self.subtitleHint = subtitleHint
         _controller = State(
             initialValue: PlaybackController(
                 mediaID: mediaID,
@@ -159,7 +154,6 @@ public struct VideoPlayerView: View {
         }
         .onDisappear {
             hideTask?.cancel()
-            subtitleNoticeTask?.cancel()
             controller.finish()
         }
         .confirmationDialog(
@@ -202,8 +196,6 @@ public struct VideoPlayerView: View {
                     .foregroundStyle(.white)
 
                 Spacer()
-
-                audioMenu
 
                 subtitleMenu
 
@@ -317,44 +309,8 @@ public struct VideoPlayerView: View {
     }
 
     @ViewBuilder
-    private var audioMenu: some View {
-        if controller.audioTracks.count > 1 {
-            Menu {
-                ForEach(controller.audioTracks) { track in
-                    Button {
-                        controller.selectAudioTrack(track.id)
-                    } label: {
-                        if controller.selectedAudioTrackID == track.id {
-                            Label(track.title, systemImage: "checkmark")
-                        } else {
-                            Text(track.title)
-                        }
-                    }
-                }
-            } label: {
-                Image(systemName: "waveform.circle")
-                    .font(.headline)
-                    .padding(10)
-                    .background(.ultraThinMaterial, in: Circle())
-            }
-            .accessibilityLabel("Audio Track")
-        }
-    }
-
-    @ViewBuilder
     private var subtitleMenu: some View {
-        if controller.subtitles.isEmpty {
-            Button {
-                showSubtitleNotice()
-            } label: {
-                Image(systemName: "captions.bubble")
-                    .font(.headline)
-                    .padding(10)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .opacity(0.45)
-            }
-            .accessibilityLabel("No subtitles available")
-        } else {
+        if !controller.subtitles.isEmpty {
             Menu {
                 Button {
                     Task { await controller.selectSubtitle(nil) }
@@ -390,25 +346,8 @@ public struct VideoPlayerView: View {
     }
 
     private var subtitleBannerText: String? {
-        if let error = controller.subtitleError {
-            return "Subtitles could not be loaded. \(error)"
-        }
-        return subtitleNotice
-    }
-
-    @MainActor
-    private func showSubtitleNotice() {
-        subtitleNoticeTask?.cancel()
-        withAnimation(.easeInOut(duration: 0.2)) {
-            subtitleNotice = SubtitleAvailability.unavailableMessage(reportedCount: subtitleHint)
-        }
-        subtitleNoticeTask = Task {
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.2)) {
-                subtitleNotice = nil
-            }
-        }
+        guard let error = controller.subtitleError else { return nil }
+        return "Subtitles could not be loaded. \(error)"
     }
 
     private func scheduleAutoHide() {

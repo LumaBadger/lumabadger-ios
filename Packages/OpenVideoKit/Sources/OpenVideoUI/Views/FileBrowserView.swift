@@ -208,7 +208,6 @@ public struct FileBrowserView: View {
                 client: client,
                 quality: requestedQuality,
                 localURL: app.downloads?.record(for: item.id)?.playableLocalURL,
-                subtitleHint: item.subtitleCount,
                 staleMediaResolver: { await model.resolveFreshID(for: item) }
             )
             .id(item.id)

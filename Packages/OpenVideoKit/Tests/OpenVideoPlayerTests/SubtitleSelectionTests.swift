@@ -74,26 +74,4 @@ final class SubtitleSelectionTests: XCTestCase {
         XCTAssertNil(controller.selectedSubtitleID)
         XCTAssertTrue(controller.cues.isEmpty)
     }
-
-    func testUnavailableMessageExplainsAServerSessionMismatch() {
-        XCTAssertEqual(
-            SubtitleAvailability.unavailableMessage(reportedCount: 2),
-            "Your server reports 2 subtitle tracks, but this playback session did not include them."
-        )
-        XCTAssertEqual(
-            SubtitleAvailability.unavailableMessage(reportedCount: 1),
-            "Your server reports 1 subtitle track, but this playback session did not include them."
-        )
-    }
-
-    func testUnavailableMessageFallsBackWhenNothingIsReported() {
-        XCTAssertEqual(
-            SubtitleAvailability.unavailableMessage(reportedCount: nil),
-            "No subtitles available for this video."
-        )
-        XCTAssertEqual(
-            SubtitleAvailability.unavailableMessage(reportedCount: 0),
-            "No subtitles available for this video."
-        )
-    }
 }
