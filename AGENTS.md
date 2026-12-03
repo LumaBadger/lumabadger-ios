@@ -171,10 +171,12 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 
 ### 4.6 StoreKit 2 Guidelines
 
-- Use the Product.products(for:) async API to fetch tip products:
-  - openvideo.tip.coffee (one-time coffee tip)
-  - openvideo.tip.annual (annual support tip)
-- Prices are configured in App Store Connect and shown via StoreKit's localized `displayPrice`.
+- Use the Product.products(for:) async API to fetch the voluntary support products:
+  - openvideo.tip.coffee (auto-renewable monthly support, $9.99)
+  - openvideo.tip.annual (one-time annual support, $99)
+- Prices are configured in App Store Connect and shown via StoreKit's localized `displayPrice`. Never hardcode a price in UI.
+- The coffee product must disclose that it renews monthly until canceled and link to the standard Apple subscription terms and privacy policy. The annual product is a consumable and must not auto-renew.
+- These products never unlock features, content, or server access. Do not add paywalls or entitlement checks for them.
 - Verify transactions via VerificationResult.verified(let transaction).
 - Finish all transactions explicitly: await transaction.finish().
 - Display a clear acknowledgment screen thanking the user without enabling extra features or paywalls.
@@ -182,13 +184,14 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 ### 4.7 Server Connection Addresses
 
 - Keep `ServerBookmark.baseURL` synchronized with the active `ServerEndpoint`. The endpoint list is the source of truth for candidate addresses; persisted bookmark JSON includes the Bonjour service name and domain.
-- Preserve every discovered address kind: Bonjour hostname, resolved LAN IPs, server-advertised external URLs, user-added manual URLs, and legacy single-address bookmarks.
+- Preserve every discovered address kind: Bonjour hostname, resolved LAN IPs, authenticated endpoint-API URLs, user-added manual URLs, and legacy single-address bookmarks.
 - Use `ServerEndpointSelection` and the `NWPathMonitor` context when ordering candidates. Do not enforce a fixed Bonjour → LAN → DNS order and do not silently downgrade HTTPS to HTTP.
-- Probe unauthenticated `serverInfo()` and compare `serverId` before sending a saved pairing token to a candidate. A mismatch rejects the candidate; `401` from the paired API requires re-pairing.
+- Probe unauthenticated `serverInfo()` and compare `serverId` before sending a saved pairing token to a candidate. A mismatch rejects the candidate; `401` from the paired API requires re-pairing. Never send a token to a candidate while the paired `serverId` is unknown.
+- Bonjour TXT is fixed to `server_id`, `version`, and `requires_auth`; it does not advertise endpoint URLs, and the endpoint list must never be exposed on an unauthenticated route. Read advertised URLs only from authenticated `GET /api/v1/server/endpoints`, which returns `{"server_id":"...","endpoints":[{"url":"...","kind":"external|bonjour|lan","label":"..."}]}`. Validate each URL and verify the paired `serverId` before sending any token.
 - Refresh Bonjour candidates when the app becomes active, the network path changes, or a connection attempt fails. Merge only candidates whose `serverId` matches. Do not add periodic background polling as a substitute for guaranteed iOS execution.
 - Coalesce concurrent `connect` calls for the same bookmark so only one connection attempt mutates app state, cancel the previous attempt when the target changes, and ignore results from superseded generations. Probe candidate addresses concurrently, but select a lower-priority success only after every higher-priority candidate has failed.
 - User address changes in Settings must not require re-pairing. Adding, editing, selecting, or removing an address persists the bookmark and reconnects only when the active address changes.
-- Server-advertised external addresses depend on the server contract (`network.advertised_urls` and authenticated `GET /api/v1/server/endpoints`). Treat an unsupported or missing endpoint response as no additional addresses; do not invent a local workaround.
+- Treat HTTP 404 from authenticated `GET /api/v1/server/endpoints` as “no advertised endpoints,” not an error. Other failures fall back to Bonjour, manual, or the last known candidate; do not invent a local workaround.
 
 ## 5. Testing Requirements for Agents
 
