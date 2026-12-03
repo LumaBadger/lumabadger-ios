@@ -59,14 +59,24 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 `kind` is one of `external`, `bonjour`, or `lan`. Bonjour TXT is fixed to `server_id`, `version`, and `requires_auth`; it does not advertise endpoint URLs, and the server must not expose the endpoint list on an unauthenticated route.
 
+#### Server-agent confirmations
+
+- `[ ]` Do not add a `compatibility_floor` field. The floor is a client-side support decision (`capability_version` 3); the server reports its own integer `capability_version` (currently 4) and preserves the v3 contract.
+- `[ ]` Public `/api/v1/server/info` returns `server_id` (uuid5 of server name + hostname, stable across restarts, no legacy `id`) and agrees with `/api/v1/server/endpoints` and Bonjour TXT. Pairing responses (`PinResponse`, `PairedDeviceResponse`, `DeviceInfo`) do **not** carry `server_id`; the client must read it from `/info`. Renaming the server or hostname changes `server_id`.
+- `[ ]` Authenticated `/api/v1/server/endpoints` returns the exact shape above with a matching `server_id`, absolute URLs, and `kind` in `external|bonjour|lan`. The route is always registered; a 404 only means an older server lacks the route, not that the current server has no endpoints.
+- `[ ]` Fix `download_jobs` advertising: the server currently lists it unconditionally (`routes_server.py:113`) without probing ffmpeg/disk in `/info`. Gate it on operational conversion, or document that clients must treat `429`, `503 FFMPEG_UNAVAILABLE|DISK_LOW`, `415`, and `422` as expected create/poll responses.
+- `[ ]` Restore `DOWNLOAD_CLIENT.md` in the server repository (or remove its references from `AGENTS.md` and the server handoff), including the 202/200, polling, artifact, acknowledge, and cancel contracts.
+
 - `[x]` Call authenticated `GET /api/v1/server/endpoints` after pairing and on reconnect.
 - `[x]` Persist returned candidates and try them in priority order.
 - `[x]` Probe unauthenticated `serverInfo()` and compare `serverId` before sending the paired bearer token.
-- `[ ]` Guarantee a paired bookmark persists `server_id`: backfill it from `/api/v1/server/info` when `PairResponse.serverId` is absent, and never send the bearer token to an advertised candidate while it is unknown.
+- `[x]` Guarantee a paired bookmark persists `server_id`: backfill it from `/api/v1/server/info` when `PairResponse.serverId` is absent, then reconcile it with `/api/v1/server/endpoints`.
+- `[x]` Legacy bookmarks without `server_id`: probe the saved manual endpoint first, adopt and persist its `server_id`, and do not send the bearer token to advertised candidates while identity is still unknown; if the manual probe fails, surface the connection failure so the user can re-pair.
 - `[x]` Fall back to the manually entered host/port.
 - `[ ]` Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level.
 - `[ ]` Add regression tests for: endpoint decode, 404 fallback, `serverId` mismatch rejection, malformed/duplicate URLs, and candidate ordering.
 - `[ ]` Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record.
+- `[x]` Handle documented conversion failures: `415` unsupported media, `422` probe/profile failure, `429` queue/device limit, `503 FFMPEG_UNAVAILABLE|DISK_LOW`, and `410 EXPIRED`; expose retry rather than polling forever.
 
 ### Capability negotiation
 
