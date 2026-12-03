@@ -86,6 +86,43 @@ public struct ServerInfo: Codable, Hashable, Sendable {
         self.audioCapabilities = audioCapabilities
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case serverID = "serverId"
+        case name
+        case version
+        case pairingRequired
+        case pairingAvailable
+        case capabilities
+        case capabilityVersion
+        case audioCapabilities
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id)
+            ?? container.decodeIfPresent(String.self, forKey: .serverID)
+        name = try container.decode(String.self, forKey: .name)
+        version = try container.decodeIfPresent(String.self, forKey: .version)
+        pairingRequired = try container.decodeIfPresent(Bool.self, forKey: .pairingRequired)
+        pairingAvailable = try container.decodeIfPresent(Bool.self, forKey: .pairingAvailable)
+        capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? []
+        capabilityVersion = try container.decodeIfPresent(Int.self, forKey: .capabilityVersion)
+        audioCapabilities = try container.decodeIfPresent(AudioCapabilities.self, forKey: .audioCapabilities)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(version, forKey: .version)
+        try container.encodeIfPresent(pairingRequired, forKey: .pairingRequired)
+        try container.encodeIfPresent(pairingAvailable, forKey: .pairingAvailable)
+        try container.encode(capabilities, forKey: .capabilities)
+        try container.encodeIfPresent(capabilityVersion, forKey: .capabilityVersion)
+        try container.encodeIfPresent(audioCapabilities, forKey: .audioCapabilities)
+    }
+
     /// Whether the server advertises native (non-transcoded) playback for the
     /// given audio container and optional codec.
     public func supportsAudio(container: String, codec: String? = nil) -> Bool {

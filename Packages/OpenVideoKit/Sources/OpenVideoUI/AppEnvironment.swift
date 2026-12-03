@@ -417,13 +417,26 @@ public final class AppEnvironment {
         var sawIdentityMismatch = false
         var sawUnauthorized = false
 
+        if bookmark.serverID == nil, token != nil,
+           let manual = bookmark.endpoints.first(where: { $0.kind == .manual }) {
+            if let info = try? await makeProbeClient(baseURL: manual.url).serverInfo(),
+               let serverID = info.id {
+                bookmark.serverID = serverID
+                try? repository?.save(bookmark)
+                reloadBookmarks()
+            }
+        }
+
         connectionLoop: while true {
             guard generation == connectionGeneration, !Task.isCancelled else { return }
             let ordered = ServerEndpointSelection.ordered(
                 bookmark.endpoints,
                 context: selectionContext(for: bookmark)
             )
-            let pending = ordered.filter { !attemptedURLs.contains($0.url) }
+            let identityUnknown = bookmark.serverID == nil && token != nil
+            let pending = ordered.filter {
+                !attemptedURLs.contains($0.url) && (!identityUnknown || $0.kind == .manual)
+            }
 
             if !pending.isEmpty {
                 for endpoint in pending {
@@ -901,7 +914,11 @@ public final class AppEnvironment {
         )
         self.client = client
         downloads?.updateClient(client)
-        serverInfo = try? await client.serverInfo()
+        let info = try? await client.serverInfo()
+        serverInfo = info
+        if let serverID = info?.id {
+            bookmark.serverID = serverID
+        }
         bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
 
         try repository?.save(bookmark)
@@ -933,7 +950,11 @@ public final class AppEnvironment {
         )
         self.client = client
         downloads?.updateClient(client)
-        serverInfo = try? await client.serverInfo()
+        let info = try? await client.serverInfo()
+        serverInfo = info
+        if let serverID = info?.id {
+            updated.serverID = serverID
+        }
         updated = await mergingAdvertisedEndpoints(into: updated, using: client)
 
         try repository?.save(updated)

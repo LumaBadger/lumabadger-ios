@@ -195,6 +195,7 @@ final class APIClientTests: XCTestCase {
             return self.response(for: request, json: """
             {
               "name": "Living Room",
+              "server_id": "server-info-1",
               "version": "2.4.0",
               "pairing_required": true,
               "pairing_available": false,
@@ -204,6 +205,7 @@ final class APIClientTests: XCTestCase {
         }
 
         let info = try await makeClient().serverInfo()
+        XCTAssertEqual(info.id, "server-info-1")
         XCTAssertEqual(info.name, "Living Room")
         XCTAssertEqual(info.version, "2.4.0")
         XCTAssertEqual(info.pairingRequired, true)
