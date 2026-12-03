@@ -227,4 +227,24 @@ final class DownloadJobTests: XCTestCase {
             XCTAssertEqual(error.code, "UNSUPPORTED_MEDIA")
         }
     }
+
+    func testUnprocessableMediaError() async throws {
+        MockURLProtocol.handler = { request in
+            self.respond(
+                request,
+                status: 422,
+                json: #"{"code":"PROBE_FAILED","message":"Could not analyze this file"}"#
+            )
+        }
+
+        do {
+            _ = try await makeClient().createDownloadJob(mediaID: "media-1")
+            XCTFail("Expected an unprocessable-media error")
+        } catch let error as DownloadJobError {
+            XCTAssertTrue(error.isUnprocessableMedia)
+            XCTAssertFalse(error.isUnsupportedMedia)
+            XCTAssertFalse(error.isQueueFull)
+            XCTAssertEqual(error.code, "PROBE_FAILED")
+        }
+    }
 }

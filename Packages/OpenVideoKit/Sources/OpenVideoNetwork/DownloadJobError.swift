@@ -23,6 +23,8 @@ public struct DownloadJobError: Error, LocalizedError, Sendable {
 
     public var isUnsupportedMedia: Bool { status == 415 }
 
+    public var isUnprocessableMedia: Bool { status == 422 }
+
     public var isExpired: Bool { status == 410 || code == "EXPIRED" }
 
     public var isQueueFull: Bool {
@@ -40,6 +42,8 @@ public struct DownloadJobError: Error, LocalizedError, Sendable {
         switch (status, code) {
         case (415, _):
             return "The server cannot convert this file for offline playback."
+        case (422, _):
+            return "The server could not analyze this file for offline playback."
         case (410, _), (_, "EXPIRED"):
             return "The converted file is no longer available. Retry the conversion."
         case (_, "QUEUE_FULL"):

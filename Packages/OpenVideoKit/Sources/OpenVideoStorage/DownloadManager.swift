@@ -425,7 +425,9 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                     break
                 }
             } catch let error as DownloadJobError {
-                if error.status == 404 || error.isExpired || error.isUnsupportedMedia {
+                if error.status == 404 || error.isExpired || error.isUnsupportedMedia
+                    || error.isUnprocessableMedia || error.isQueueFull
+                    || error.isConversionUnavailable {
                     try? repository.markFailed(
                         id: id,
                         message: error.localizedDescription,
