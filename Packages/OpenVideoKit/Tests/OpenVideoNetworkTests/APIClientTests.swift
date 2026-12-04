@@ -89,6 +89,36 @@ final class APIClientTests: XCTestCase {
         return data
     }
 
+    private func browseListingJSON(
+        path: String,
+        parentPath: String?,
+        sourceID: String?,
+        directoryID: String?,
+        items: String,
+        total: Int = 0,
+        offset: Int = 0,
+        limit: Int? = 200,
+        hasMore: Bool = false
+    ) -> String {
+        let parent = parentPath.map { "\"\($0)\"" } ?? "null"
+        let source = sourceID.map { "\"\($0)\"" } ?? "null"
+        let directory = directoryID.map { "\"\($0)\"" } ?? "null"
+        let limitValue = limit.map(String.init) ?? "null"
+        return """
+        {
+          "path": "\(path)",
+          "parent_path": \(parent),
+          "source_id": \(source),
+          "directory_id": \(directory),
+          "items": [\(items)],
+          "total": \(total),
+          "offset": \(offset),
+          "limit": \(limitValue),
+          "has_more": \(hasMore)
+        }
+        """
+    }
+
     func testBrowseBuildsPathAndDecodesListing() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/browse")
@@ -97,42 +127,51 @@ final class APIClientTests: XCTestCase {
                 [URLQueryItem(name: "path", value: "/Movies")]
             )
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
-            return self.response(for: request, json: """
-            {
-              "path": "/Movies",
-              "parent_path": "/",
-              "items": [
-                {
-                  "id": "v1",
-                  "name": "Trip.mp4",
-                  "path": "/Movies/Trip.mp4",
-                  "kind": "video",
-                  "size_bytes": 1048576,
-                  "duration_seconds": 42.5,
-                  "width": 1080,
-                  "height": 1920,
-                  "rotation_degrees": 90,
-                  "mime_type": "video/mp4",
-                  "subtitle_count": 2
-                },
-                {
-                  "id": "f1",
-                  "name": "Home Videos",
-                  "path": "/Movies/Home Videos",
-                  "kind": "folder"
-                }
-              ]
-            }
-            """)
+            return self.response(
+                for: request,
+                json: self.browseListingJSON(
+                    path: "/Movies",
+                    parentPath: "/",
+                    sourceID: "movies",
+                    directoryID: "dir-root",
+                    items: """
+                    {
+                      "id": "v1",
+                      "name": "Trip.mp4",
+                      "path": "/Movies/Trip.mp4",
+                      "kind": "video",
+                      "size_bytes": 1048576,
+                      "modified_at": "2026-11-20T10:00:00Z"
+                    },
+                    {
+                      "id": "f1",
+                      "name": "Home Videos",
+                      "path": "/Movies/Home Videos",
+                      "kind": "folder",
+                      "size_bytes": null,
+                      "modified_at": null
+                    }
+                    """,
+                    total: 2,
+                    offset: 0,
+                    limit: 200,
+                    hasMore: false
+                )
+            )
         }
 
         let listing = try await makeClient().browse(path: "/Movies")
         XCTAssertEqual(listing.path, "/Movies")
         XCTAssertEqual(listing.parentPath, "/")
+        XCTAssertEqual(listing.sourceID, "movies")
+        XCTAssertEqual(listing.directoryID, "dir-root")
         XCTAssertEqual(listing.items.count, 2)
-        XCTAssertEqual(listing.items[0].orientation, .landscape)
-        XCTAssertEqual(listing.items[0].rotationDegrees, 90)
+        XCTAssertEqual(listing.items[0].kind, .video)
+        XCTAssertEqual(listing.items[0].sizeBytes, 1_048_576)
+        XCTAssertNotNil(listing.items[0].modifiedAt)
         XCTAssertEqual(listing.items[1].kind, .folder)
+        XCTAssertEqual(listing.total, 2)
+        XCTAssertFalse(listing.hasMore)
     }
 
     func testPairSendsPINAndDecodesToken() async throws {
@@ -143,13 +182,25 @@ final class APIClientTests: XCTestCase {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
             XCTAssertEqual(object["pin"], "482913")
             XCTAssertEqual(object["device_name"], "Test iPhone")
-            return self.response(for: request, json: #"{"client_token":"abc123","device_id":"d1","device_name":"Test iPhone","server_name":"Living Room","server_id":"srv-1"}"#)
+            return self.response(
+                for: request,
+                status: 201,
+                json: """
+                {
+                  "id": "d1",
+                  "device_name": "Test iPhone",
+                  "client_token": "abc123",
+                  "paired_at": 1700000000
+                }
+                """
+            )
         }
 
         let response = try await makeClient(token: nil).pair(pin: "482913", deviceName: "Test iPhone")
         XCTAssertEqual(response.clientToken, "abc123")
-        XCTAssertEqual(response.deviceID, "d1")
-        XCTAssertEqual(response.serverName, "Living Room")
+        XCTAssertEqual(response.id, "d1")
+        XCTAssertEqual(response.deviceName, "Test iPhone")
+        XCTAssertEqual(response.pairedAt.timeIntervalSince1970, 1_700_000_000)
     }
 
     func testPairedDevicesDecodeAndRevoke() async throws {
@@ -188,7 +239,26 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(requestedPaths, ["GET /api/v1/auth/devices", "DELETE /api/v1/auth/devices/d1"])
     }
 
-    func testServerInfoDecodesPairingAndCapabilities() async throws {
+    func testIssuePairingPinDecodesResponse() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/pin")
+            return self.response(for: request, json: """
+            {
+              "pin": "482913",
+              "expires_at": 1700000300,
+              "expires_in_seconds": 300
+            }
+            """)
+        }
+
+        let pin = try await makeClient().issuePairingPin()
+        XCTAssertEqual(pin.pin, "482913")
+        XCTAssertEqual(pin.expiresAt, 1_700_000_300)
+        XCTAssertEqual(pin.expiresInSeconds, 300)
+    }
+
+    func testServerInfoDecodesIdentityAndCapabilities() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.url?.path, "/api/v1/server/info")
@@ -199,17 +269,20 @@ final class APIClientTests: XCTestCase {
               "version": "2.4.0",
               "pairing_required": true,
               "pairing_available": false,
-              "capabilities": ["source_browsing", "hls_transcoding", "device_pairing"]
+              "capability_version": 4,
+              "capabilities": ["source_browsing", "hls_transcoding", "device_pairing"],
+              "audio_capabilities": {"containers": [], "codecs": []}
             }
             """)
         }
 
         let info = try await makeClient().serverInfo()
-        XCTAssertEqual(info.id, "server-info-1")
+        XCTAssertEqual(info.serverID, "server-info-1")
         XCTAssertEqual(info.name, "Living Room")
         XCTAssertEqual(info.version, "2.4.0")
         XCTAssertEqual(info.pairingRequired, true)
         XCTAssertEqual(info.pairingAvailable, false)
+        XCTAssertEqual(info.capabilityVersion, 4)
         XCTAssertEqual(info.capabilities, ["source_browsing", "hls_transcoding", "device_pairing"])
         XCTAssertTrue(info.supports(.sourceBrowsing))
         XCTAssertTrue(info.supports(.hlsTranscoding))
@@ -227,8 +300,8 @@ final class APIClientTests: XCTestCase {
               "server_id": "server-123",
               "endpoints": [
                 {"url": "http://studio.local:8080", "kind": "bonjour", "label": "Studio"},
-                {"url": "http://192.168.1.20:8080", "kind": "lan"},
-                {"url": "https://media.example.com", "kind": "external"}
+                {"url": "http://192.168.1.20:8080", "kind": "lan", "label": "LAN"},
+                {"url": "https://media.example.com", "kind": "external", "label": "External"}
               ]
             }
             """)
@@ -251,7 +324,11 @@ final class APIClientTests: XCTestCase {
             return self.response(for: request, json: """
             {
               "name": "Living Room",
-              "capability_version": 3,
+              "server_id": "server-1",
+              "version": "2.4.0",
+              "pairing_required": true,
+              "pairing_available": true,
+              "capability_version": 4,
               "capabilities": ["audio_artwork", "audio_playback", "direct_play", "audio_direct_play"],
               "audio_capabilities": {
                 "containers": ["aac", "adts", "aif", "aiff", "caf", "m4a", "mp3", "wav"],
@@ -266,8 +343,8 @@ final class APIClientTests: XCTestCase {
         }
 
         let info = try await makeClient().serverInfo()
-        XCTAssertEqual(info.capabilityVersion, 3)
-        XCTAssertEqual(info.audioCapabilities?.containers.contains("caf"), true)
+        XCTAssertEqual(info.capabilityVersion, 4)
+        XCTAssertEqual(info.audioCapabilities.containers.contains("caf"), true)
         XCTAssertTrue(info.supportsAudio(container: "m4a", codec: "alac"))
         XCTAssertTrue(info.supportsAudio(container: "aif"))
         XCTAssertTrue(info.supportsAudio(container: "aiff"))
@@ -287,35 +364,64 @@ final class APIClientTests: XCTestCase {
         XCTAssertFalse(pcm.supportsCodec("aac"))
     }
 
-    func testSourcesAndOpaqueDirectoryBrowsing() async throws {
+    func testSourcesAndDirectoryBrowsing() async throws {
         var requested: [String] = []
         MockURLProtocol.handler = { request in
             requested.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
             if request.url?.path == "/api/v1/sources" {
-                return self.response(for: request, json: #"[{"id":"movies","name":"Movies"}]"#)
+                return self.response(for: request, json: """
+                [{"id": "movies", "name": "Movies", "read_only": false}]
+                """)
             }
             if request.url?.path == "/api/v1/sources/movies/browse" {
-                return self.response(for: request, json: """
-                {
-                  "source_id": "movies",
-                  "directory_id": "root-dir",
-                  "entries": [
-                    {"id": "dir-1", "name": "Sci-Fi", "kind": "directory", "size_bytes": null, "modified_at": 1700000000},
-                    {"id": "media-1", "name": "Arrival.mkv", "kind": "video", "size_bytes": 900, "modified_at": 1700000100}
-                  ]
-                }
-                """)
+                return self.response(
+                    for: request,
+                    json: self.browseListingJSON(
+                        path: "/",
+                        parentPath: nil,
+                        sourceID: "movies",
+                        directoryID: "root-dir",
+                        items: """
+                        {
+                          "id": "dir-1",
+                          "name": "Sci-Fi",
+                          "path": "/Sci-Fi",
+                          "kind": "folder",
+                          "size_bytes": null,
+                          "modified_at": null
+                        },
+                        {
+                          "id": "media-1",
+                          "name": "Arrival.mkv",
+                          "path": "/Arrival.mkv",
+                          "kind": "video",
+                          "size_bytes": 900,
+                          "modified_at": "2023-11-14T22:15:00Z"
+                        }
+                        """,
+                        total: 2
+                    )
+                )
             }
             XCTAssertEqual(
                 URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems,
-                [URLQueryItem(name: "limit", value: "50"), URLQueryItem(name: "cursor", value: "next")]
+                [URLQueryItem(name: "limit", value: "50"), URLQueryItem(name: "offset", value: "0")]
             )
-            return self.response(for: request, json: #"{"source_id":"movies","directory_id":"dir-1","entries":[]}"#)
+            return self.response(
+                for: request,
+                json: self.browseListingJSON(
+                    path: "/Sci-Fi",
+                    parentPath: "/",
+                    sourceID: "movies",
+                    directoryID: "dir-1",
+                    items: ""
+                )
+            )
         }
 
         let client = makeClient()
         let sources = try await client.sources()
-        XCTAssertEqual(sources, [MediaSource(id: "movies", name: "Movies")])
+        XCTAssertEqual(sources, [MediaSource(id: "movies", name: "Movies", readOnly: false)])
 
         let root = try await client.browseSource(sourceID: "movies")
         XCTAssertEqual(root.directoryID, "root-dir")
@@ -324,7 +430,7 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(root.items[1].kind, .video)
         XCTAssertEqual(root.items[1].sizeBytes, 900)
 
-        let child = try await client.browseDirectory(directoryID: "dir-1", limit: 50, cursor: "next")
+        let child = try await client.browseDirectory(directoryID: "dir-1", limit: 50, offset: 0)
         XCTAssertEqual(child.directoryID, "dir-1")
         XCTAssertTrue(child.items.isEmpty)
         XCTAssertEqual(requested, [
@@ -334,37 +440,92 @@ final class APIClientTests: XCTestCase {
         ])
     }
 
-    func testUnauthorizedErrorSurfacesServerMessage() async {
+    func testUnauthorizedErrorSurfacesServerEnvelope() async {
         MockURLProtocol.handler = { request in
-            self.response(for: request, status: 401, json: #"{"error":"Invalid PIN"}"#)
+            self.response(
+                for: request,
+                status: 401,
+                json: """
+                {"error": {"code": "unauthorized", "message": "Invalid PIN", "details": null}}
+                """
+            )
         }
 
         do {
             _ = try await makeClient(token: nil).pair(pin: "000000", deviceName: "Test")
             XCTFail("Expected pairing to fail")
         } catch let error as APIError {
-            XCTAssertEqual(error, .http(status: 401, message: "Invalid PIN"))
+            XCTAssertEqual(
+                error,
+                .http(status: 401, code: "unauthorized", message: "Invalid PIN", details: nil)
+            )
+            XCTAssertTrue(error.isUnauthorized)
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
     }
 
-    func testUnauthorizedDetailSurfacesAndInvokesHook() async {
+    func testUnauthorizedEnvelopeInvokesHook() async {
         let flag = ClientFlag()
         MockURLProtocol.handler = { request in
-            self.response(for: request, status: 401, json: #"{"detail":"Pairing token expired"}"#)
+            self.response(
+                for: request,
+                status: 401,
+                json: """
+                {"error": {"code": "unauthorized", "message": "Pairing token expired", "details": null}}
+                """
+            )
         }
 
         do {
             _ = try await makeClient(onUnauthorized: { flag.set() }).sources()
             XCTFail("Expected request to fail")
         } catch let error as APIError {
-            XCTAssertEqual(error, .http(status: 401, message: "Pairing token expired"))
-            XCTAssertTrue(error.isUnauthorized)
+            XCTAssertEqual(
+                error,
+                .http(status: 401, code: "unauthorized", message: "Pairing token expired", details: nil)
+            )
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
         XCTAssertTrue(flag.value)
+    }
+
+    func testValidationErrorDecodesDetails() async {
+        MockURLProtocol.handler = { request in
+            self.response(
+                for: request,
+                status: 422,
+                json: """
+                {
+                  "error": {
+                    "code": "validation_error",
+                    "message": "Request validation failed",
+                    "details": [
+                      {"loc": ["body", "media_id"], "msg": "Field required", "type": "missing"}
+                    ]
+                  }
+                }
+                """
+            )
+        }
+
+        do {
+            _ = try await makeClient().createPlaybackSession(mediaID: "v1")
+            XCTFail("Expected request to fail")
+        } catch let error as APIError {
+            XCTAssertEqual(error.statusCode, 422)
+            XCTAssertEqual(error.code, "validation_error")
+            guard case let .http(_, _, _, details) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertEqual(
+                details,
+                [ValidationIssue(loc: ["body", "media_id"], msg: "Field required", type: "missing")]
+            )
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
     }
 
     func testSubtitleAndImageURLs() async throws {
@@ -386,13 +547,14 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(data, Data([0xFF, 0xD8, 0xFF]))
     }
 
-    func testPlaybackSessionDecodesSubtitlesAndResume() async throws {
+    func testPlaybackSessionRequestAndHLSDecoding() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
             let body = try XCTUnwrap(self.bodyData(from: request))
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
             XCTAssertEqual(object["media_id"] as? String, "v1")
+            XCTAssertEqual(object["start_seconds"] as? Double, 0)
             let capabilities = try XCTUnwrap(object["client_capabilities"] as? [String: [String]])
             XCTAssertTrue(capabilities["video_codecs"]?.contains("h264") == true)
             XCTAssertTrue(capabilities["audio_codecs"]?.contains("aac") == true)
@@ -408,65 +570,94 @@ final class APIClientTests: XCTestCase {
             XCTAssertFalse(capabilities["containers"]?.contains("flac") == true)
             XCTAssertFalse(capabilities["audio_codecs"]?.contains("flac") == true)
             XCTAssertFalse(capabilities["audio_codecs"]?.contains("opus") == true)
-            return self.response(for: request, json: """
-            {
-              "media_id": "v1",
-              "mode": "hls",
-              "url": "http://127.0.0.1:8080/stream/v1/master.m3u8",
-              "subtitles": [
-                {"id": "en", "label": "English", "language": "en", "url": "http://127.0.0.1:8080/sub/v1.en.vtt"}
-              ],
-              "resume_position_seconds": 120.0,
-              "duration_seconds": 1800.0
-            }
-            """)
+            return self.response(
+                for: request,
+                status: 201,
+                json: """
+                {
+                  "mode": "hls",
+                  "session_id": "s1",
+                  "playlist_url": "http://127.0.0.1:8080/stream/v1/master.m3u8",
+                  "video_encoder": "libx264",
+                  "remux": false,
+                  "audio_only": false,
+                  "start_seconds": 0,
+                  "duration_seconds": 1800.0,
+                  "resume_position_seconds": 120.0,
+                  "subtitle_tracks": [
+                    {
+                      "id": "en",
+                      "kind": "embedded",
+                      "language": "en",
+                      "label": "English",
+                      "codec": "subrip",
+                      "url": "http://127.0.0.1:8080/sub/v1.en.vtt"
+                    }
+                  ]
+                }
+                """
+            )
         }
 
         let session = try await makeClient().createPlaybackSession(mediaID: "v1")
         XCTAssertEqual(session.mode, .hls)
+        XCTAssertEqual(session.sessionID, "s1")
+        XCTAssertEqual(session.videoEncoder, "libx264")
         XCTAssertEqual(session.subtitles.count, 1)
+        XCTAssertEqual(session.subtitles[0].label, "English")
         XCTAssertEqual(session.subtitles[0].language, "en")
         XCTAssertEqual(session.resumePositionSeconds, 120)
+        XCTAssertEqual(session.durationSeconds, 1800)
     }
 
     func testPlaybackSessionDecodesEmbeddedAndSidecarTracks() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
-            return self.response(for: request, json: #"""
-            {
-              "media_id": "media-1",
-              "mode": "direct",
-              "stream_url": "/api/v1/media/media-1/stream",
-              "subtitle_tracks": [
+            return self.response(
+                for: request,
+                status: 201,
+                json: #"""
                 {
-                  "id": "4",
-                  "kind": "embedded",
-                  "language": "eng",
-                  "label": "English",
-                  "codec": "subrip",
-                  "url": "/api/v1/subtitles/media-1/4.vtt"
-                },
-                {
-                  "id": "sidecar:0",
-                  "kind": "sidecar",
-                  "language": "eng",
-                  "label": "Movie.eng",
-                  "codec": "srt",
-                  "url": "/api/v1/subtitles/media-1/sidecar/0.vtt"
+                  "mode": "hls",
+                  "session_id": "s2",
+                  "playlist_url": "/api/v1/playback/s2/master.m3u8",
+                  "video_encoder": "libx264",
+                  "remux": true,
+                  "audio_only": false,
+                  "start_seconds": 0,
+                  "duration_seconds": null,
+                  "resume_position_seconds": 0,
+                  "subtitle_tracks": [
+                    {
+                      "id": "4",
+                      "kind": "embedded",
+                      "language": "eng",
+                      "label": "English",
+                      "codec": "subrip",
+                      "url": "/api/v1/subtitles/media-1/4.vtt"
+                    },
+                    {
+                      "id": "sidecar:0",
+                      "kind": "sidecar",
+                      "language": "eng",
+                      "label": "Movie.eng",
+                      "codec": "srt",
+                      "url": "/api/v1/subtitles/media-1/sidecar/0.vtt"
+                    }
+                  ]
                 }
-              ]
-            }
-            """#)
+                """#
+            )
         }
 
         let session = try await makeClient().createPlaybackSession(mediaID: "media-1")
         XCTAssertEqual(session.subtitles.map(\.id), ["4", "sidecar:0"])
         XCTAssertEqual(session.subtitles.map(\.kind), [.embedded, .sidecar])
         XCTAssertEqual(session.subtitles.map(\.codec), ["subrip", "srt"])
-        XCTAssertNil(session.subtitles[1].url.scheme)
+        XCTAssertNil(session.durationSeconds)
         XCTAssertEqual(
-            session.subtitles[1].url.relativeString,
-            "/api/v1/subtitles/media-1/sidecar/0.vtt"
+            session.subtitles[1].url.absoluteString,
+            "http://127.0.0.1:8080/api/v1/subtitles/media-1/sidecar/0.vtt"
         )
     }
 
@@ -476,7 +667,16 @@ final class APIClientTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
             return self.response(
                 for: request,
-                json: #"{"mode":"direct","stream_url":"/api/v1/media/v1/stream"}"#
+                status: 201,
+                json: #"""
+                {
+                  "mode": "direct",
+                  "stream_url": "/api/v1/media/v1/stream",
+                  "duration_seconds": null,
+                  "resume_position_seconds": 0,
+                  "subtitle_tracks": []
+                }
+                """#
             )
         }
 
@@ -485,22 +685,7 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.mode, .direct)
         XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/media/v1/stream")
         XCTAssertTrue(session.subtitles.isEmpty)
-    }
-
-    func testHLSPlaybackSessionDecodesPlaylistURL() async throws {
-        MockURLProtocol.handler = { request in
-            XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
-            return self.response(
-                for: request,
-                json: #"{"mode":"hls","session_id":"s1","playlist_url":"/api/v1/playback/s1/master.m3u8","video_encoder":"libx264"}"#
-            )
-        }
-
-        let session = try await makeClient().createPlaybackSession(mediaID: "v1")
-        XCTAssertEqual(session.mode, .hls)
-        XCTAssertEqual(session.sessionID, "s1")
-        XCTAssertEqual(session.videoEncoder, "libx264")
-        XCTAssertEqual(session.url.absoluteString, "http://127.0.0.1:8080/api/v1/playback/s1/master.m3u8")
+        XCTAssertNil(session.durationSeconds)
     }
 
     func testAudioOnlyHLSFallbackSessionDecodes() async throws {
@@ -508,13 +693,28 @@ final class APIClientTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
             return self.response(
                 for: request,
-                json: #"{"mode":"hls","audio_only":true,"session_id":"a1","playlist_url":"/api/v1/playback/a1/master.m3u8"}"#
+                status: 201,
+                json: #"""
+                {
+                  "mode": "hls",
+                  "session_id": "a1",
+                  "playlist_url": "/api/v1/playback/a1/master.m3u8",
+                  "video_encoder": "copy",
+                  "remux": false,
+                  "audio_only": true,
+                  "start_seconds": 0,
+                  "duration_seconds": 120,
+                  "resume_position_seconds": 0,
+                  "subtitle_tracks": []
+                }
+                """#
             )
         }
 
         let session = try await makeClient().createPlaybackSession(mediaID: "audio-1")
         XCTAssertEqual(session.mode, .hls)
         XCTAssertEqual(session.sessionID, "a1")
+        XCTAssertTrue(session.audioOnly)
         XCTAssertEqual(
             session.url.absoluteString,
             "http://127.0.0.1:8080/api/v1/playback/a1/master.m3u8"
@@ -536,15 +736,33 @@ final class APIClientTests: XCTestCase {
                   "codec_name": "h264",
                   "width": 1920,
                   "height": 1080,
+                  "sample_aspect_ratio": "1:1",
+                  "display_aspect_ratio": "16:9",
                   "aspect_ratio": 1.7777778,
-                  "rotation_degrees": 0
+                  "rotation_degrees": 0,
+                  "sample_rate": null,
+                  "channels": null,
+                  "channel_layout": null,
+                  "language": null,
+                  "title": null,
+                  "attached_pic": false
                 },
                 {
                   "index": 1,
                   "codec_type": "audio",
                   "codec_name": "aac",
+                  "width": null,
+                  "height": null,
+                  "sample_aspect_ratio": null,
+                  "display_aspect_ratio": null,
+                  "aspect_ratio": null,
+                  "rotation_degrees": 0,
+                  "sample_rate": 48000,
                   "channels": 2,
-                  "channel_layout": "stereo"
+                  "channel_layout": "stereo",
+                  "language": "eng",
+                  "title": null,
+                  "attached_pic": false
                 }
               ]
             }
@@ -554,7 +772,9 @@ final class APIClientTests: XCTestCase {
         let details = try await makeClient().mediaDetails(mediaID: "v1")
         XCTAssertEqual(details.durationSeconds, 42.5)
         XCTAssertEqual(details.videoStream?.codecName, "h264")
+        XCTAssertEqual(details.videoStream?.rotationDegrees, 0)
         XCTAssertEqual(details.audioStreams.count, 1)
+        XCTAssertEqual(details.audioStreams[0].sampleRate, 48000)
         XCTAssertEqual(details.displayAspectRatio ?? 0, 1.7777778, accuracy: 0.0001)
     }
 
@@ -575,7 +795,7 @@ final class APIClientTests: XCTestCase {
         try await makeClient().endPlaybackSession(sessionID: "s1")
     }
 
-    func testHistoryListingDecodesLiveResponseShape() async throws {
+    func testHistoryListingDecodesResponseShape() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.url?.path, "/api/v1/history")
@@ -586,22 +806,40 @@ final class APIClientTests: XCTestCase {
                   "media_id": "m1",
                   "name": "Movie",
                   "kind": "video",
+                  "available": true,
                   "position_seconds": 42.0,
                   "duration_seconds": 1800.0,
                   "updated_at": "2026-11-20T10:00:00Z"
+                },
+                {
+                  "media_id": "m2",
+                  "name": null,
+                  "kind": "other",
+                  "available": false,
+                  "position_seconds": 10.0,
+                  "duration_seconds": 0,
+                  "updated_at": "2026-11-20T10:00:00Z"
                 }
-              ]
+              ],
+              "total": 2,
+              "offset": 0,
+              "limit": 200,
+              "has_more": false
             }
             """)
         }
 
         let entries = try await makeClient().history()
-        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.count, 2)
         XCTAssertEqual(entries[0].mediaID, "m1")
         XCTAssertEqual(entries[0].name, "Movie")
         XCTAssertEqual(entries[0].kind, .video)
+        XCTAssertTrue(entries[0].available)
         XCTAssertEqual(entries[0].positionSeconds, 42)
         XCTAssertEqual(entries[0].durationSeconds, 1800)
+        XCTAssertNil(entries[1].name)
+        XCTAssertEqual(entries[1].kind, .other)
+        XCTAssertFalse(entries[1].available)
     }
 
     func testThumbnailRequestUsesJPGExtension() throws {
@@ -613,7 +851,7 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token")
     }
 
-    func testHistoryUpdateUsesPutAndSnakeCaseBody() async throws {
+    func testHistoryUpdateUsesPutAndDecodesProgress() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "PUT")
             XCTAssertEqual(request.url?.path, "/api/v1/history/v1")
@@ -621,11 +859,22 @@ final class APIClientTests: XCTestCase {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Double])
             XCTAssertEqual(object["position_seconds"], 45)
             XCTAssertEqual(object["duration_seconds"], 600)
-            let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
-            return (response, Data())
+            return self.response(for: request, json: """
+            {
+              "media_id": "v1",
+              "position_seconds": 45.0,
+              "duration_seconds": 600.0,
+              "completed": false,
+              "updated_at": "2026-11-20T10:00:00Z"
+            }
+            """)
         }
 
-        try await makeClient().updateHistory(mediaID: "v1", position: 45, duration: 600)
+        let progress = try await makeClient().updateHistory(mediaID: "v1", position: 45, duration: 600)
+        XCTAssertEqual(progress.mediaID, "v1")
+        XCTAssertEqual(progress.positionSeconds, 45)
+        XCTAssertEqual(progress.durationSeconds, 600)
+        XCTAssertFalse(progress.completed)
     }
 
     func testDeleteHistoryEntryUsesDelete() async throws {
@@ -674,6 +923,58 @@ final class APIClientTests: XCTestCase {
             XCTFail("Expected transport failure")
         } catch let error as APIError {
             guard case .transport = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testForbiddenIsDistinctFromUnauthorized() async {
+        let flag = ClientFlag()
+        MockURLProtocol.handler = { request in
+            self.response(
+                for: request,
+                status: 403,
+                json: """
+                {"error": {"code": "remote_access_disabled", "message": "Remote access is disabled", "details": null}}
+                """
+            )
+        }
+
+        do {
+            _ = try await makeClient(onUnauthorized: { flag.set() }).sources()
+            XCTFail("Expected forbiddden response")
+        } catch let error as APIError {
+            XCTAssertEqual(error.statusCode, 403)
+            XCTAssertTrue(error.isForbidden)
+            XCTAssertFalse(error.isUnauthorized)
+            XCTAssertFalse(flag.value)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testBrowseRejectsMissingRequiredNullableKeys() async {
+        MockURLProtocol.handler = { request in
+            let listing = self.browseListingJSON(
+                path: "/",
+                parentPath: nil,
+                sourceID: "movies",
+                directoryID: "root-dir",
+                items: """
+                {"id": "media-1", "name": "Arrival.mkv", "path": "/Arrival.mkv", "kind": "video", "size_bytes": 900}
+                """
+            )
+            .replacingOccurrences(of: "\"limit\": 200,", with: "")
+            return self.response(for: request, json: listing)
+        }
+
+        do {
+            _ = try await makeClient().browseSource(sourceID: "movies")
+            XCTFail("Expected missing modified_at/limit to fail decoding")
+        } catch let error as APIError {
+            guard case .decodingFailed = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
         } catch {

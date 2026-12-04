@@ -119,7 +119,7 @@ final class OfflineMediaTests: XCTestCase {
 
 final class MediaCompatibilityTests: XCTestCase {
     func testImageItemsAreSeparatedFromPlayableMedia() {
-        let listing = DirectoryListing(
+        let listing = BrowseListing(
             path: "/Photos",
             parentPath: "/",
             items: [
@@ -157,20 +157,19 @@ final class MediaCompatibilityTests: XCTestCase {
         }
     }
 
-    func testGenericFileEntriesAreClassifiedByExtension() {
-        let entries = [
-            SourceDirectoryEntry(id: "1", name: "Movie.WMV", kind: .file),
-            SourceDirectoryEntry(id: "2", name: "Movie.asf", kind: .file),
-            SourceDirectoryEntry(id: "3", name: "Movie.mkv", kind: .file),
-            SourceDirectoryEntry(id: "4", name: "Song.mp3", kind: .file),
-            SourceDirectoryEntry(id: "5", name: "Poster.png", kind: .file)
-        ]
-
-        XCTAssertEqual(entries[0].mediaKind, .video)
-        XCTAssertEqual(entries[1].mediaKind, .video)
-        XCTAssertEqual(entries[2].mediaKind, .video)
-        XCTAssertEqual(entries[3].mediaKind, .audio)
-        XCTAssertEqual(entries[4].mediaKind, .image)
+    func testUnknownBrowseKindFallsBackToOther() throws {
+        let json = """
+        {
+          "id": "1",
+          "name": "Mystery",
+          "path": "/Mystery",
+          "kind": "hologram",
+          "sizeBytes": null,
+          "modifiedAt": null
+        }
+        """
+        let item = try JSONDecoder().decode(MediaItem.self, from: Data(json.utf8))
+        XCTAssertEqual(item.kind, .other)
     }
 }
 
@@ -218,6 +217,7 @@ final class HistoryEntryTests: XCTestCase {
             mediaID: "m1",
             name: "Movie",
             kind: .video,
+            available: true,
             positionSeconds: 300,
             durationSeconds: 600,
             updatedAt: Date()
@@ -229,6 +229,7 @@ final class HistoryEntryTests: XCTestCase {
             mediaID: "m2",
             name: "Movie",
             kind: .video,
+            available: true,
             positionSeconds: 590,
             durationSeconds: 600,
             updatedAt: Date()

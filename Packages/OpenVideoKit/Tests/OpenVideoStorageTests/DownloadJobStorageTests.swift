@@ -70,10 +70,13 @@ final class DownloadJobStorageTests: XCTestCase {
             id: "job-1",
             mediaID: "media-1",
             status: .converting,
+            profile: "h264_aac",
+            fileExtension: "mp4",
             progress: 0.25,
             sizeBytes: 4_096,
-            expiresAt: Date(timeIntervalSince1970: 1_700_000_000),
-            artifactExtension: "mp4"
+            createdAt: Date(timeIntervalSince1970: 1_699_999_900),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            expiresAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
         try repository.updateJob(id: "media-1", job: converting)
 
@@ -90,9 +93,12 @@ final class DownloadJobStorageTests: XCTestCase {
             id: "job-1",
             mediaID: "media-1",
             status: .ready,
+            profile: "h264_aac",
+            fileExtension: "mp4",
             progress: 1,
             sizeBytes: 4_096,
-            artifactExtension: "mp4"
+            createdAt: Date(timeIntervalSince1970: 1_699_999_900),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_100)
         )
         try repository.updateJob(id: "media-1", job: ready)
         record = try XCTUnwrap(repository.find(id: "media-1"))
@@ -103,9 +109,13 @@ final class DownloadJobStorageTests: XCTestCase {
             id: "job-1",
             mediaID: "media-1",
             status: .failed,
+            profile: "h264_aac",
+            fileExtension: "mp4",
             progress: 0.5,
             errorCode: "FFMPEG_UNAVAILABLE",
-            errorMessage: "ffmpeg is not installed"
+            errorMessage: "ffmpeg is not installed",
+            createdAt: Date(timeIntervalSince1970: 1_699_999_900),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_200)
         )
         try repository.updateJob(id: "media-1", job: failed)
         record = try XCTUnwrap(repository.find(id: "media-1"))
@@ -121,7 +131,15 @@ final class DownloadJobStorageTests: XCTestCase {
 
         try repository.updateJob(
             id: "media-1",
-            job: DownloadJob(id: "job-1", status: .expired)
+            job: DownloadJob(
+                id: "job-1",
+                mediaID: "media-1",
+                status: .expired,
+                profile: "h264_aac",
+                fileExtension: "mp4",
+                createdAt: Date(timeIntervalSince1970: 1_699_999_900),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_300)
+            )
         )
 
         let record = try XCTUnwrap(repository.find(id: "media-1"))

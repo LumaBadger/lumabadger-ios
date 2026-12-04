@@ -51,7 +51,46 @@ final class DownloadJobTests: XCTestCase {
         return data
     }
 
-    func testCreateJobSendsMediaAndQuality() async throws {
+    private func jobJSON(
+        id: String,
+        mediaID: String = "media-1",
+        status: String,
+        profile: String = "h264_aac",
+        fileExtension: String = "mp4",
+        progress: Double? = nil,
+        sizeBytes: Int? = nil,
+        errorCode: String? = nil,
+        errorMessage: String? = nil,
+        createdAt: Int = 1_700_000_000,
+        updatedAt: Int = 1_700_000_100,
+        readyAt: Int? = nil,
+        expiresAt: Int? = nil,
+        fileURL: String? = nil
+    ) -> String {
+        func intOrNull(_ value: Int?) -> String { value.map { String($0) } ?? "null" }
+        func doubleOrNull(_ value: Double?) -> String { value.map { String($0) } ?? "null" }
+        func stringOrNull(_ value: String?) -> String { value.map { "\"\($0)\"" } ?? "null" }
+        return """
+        {
+          "id": "\(id)",
+          "media_id": "\(mediaID)",
+          "status": "\(status)",
+          "profile": "\(profile)",
+          "extension": "\(fileExtension)",
+          "progress": \(doubleOrNull(progress)),
+          "size_bytes": \(intOrNull(sizeBytes)),
+          "error_code": \(stringOrNull(errorCode)),
+          "error_message": \(stringOrNull(errorMessage)),
+          "created_at": \(createdAt),
+          "updated_at": \(updatedAt),
+          "ready_at": \(intOrNull(readyAt)),
+          "expires_at": \(intOrNull(expiresAt)),
+          "file_url": \(stringOrNull(fileURL))
+        }
+        """
+    }
+
+    func testCreateJobSendsMediaQualityAndCapabilities() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path, "/api/v1/downloads")
@@ -61,20 +100,20 @@ final class DownloadJobTests: XCTestCase {
             )
             XCTAssertEqual(object["media_id"] as? String, "media-1")
             XCTAssertEqual(object["quality"] as? String, "high")
+            let capabilities = try XCTUnwrap(object["client_capabilities"] as? [String: [String]])
+            XCTAssertTrue(capabilities["video_codecs"]?.contains("h264") == true)
+            XCTAssertTrue(capabilities["containers"]?.contains("mp4") == true)
             return self.respond(
                 request,
                 status: 202,
-                json: """
-                {
-                  "job_id": "job-1",
-                  "media_id": "media-1",
-                  "status": "converting",
-                  "progress": 42,
-                  "size_bytes": 1048576,
-                  "expires_at": 1700000000,
-                  "artifact_extension": "mp4"
-                }
-                """
+                json: self.jobJSON(
+                    id: "job-1",
+                    status: "converting",
+                    progress: 0.42,
+                    sizeBytes: 1_048_576,
+                    readyAt: nil,
+                    expiresAt: 1_700_000_000
+                )
             )
         }
 
@@ -83,10 +122,11 @@ final class DownloadJobTests: XCTestCase {
         XCTAssertEqual(job.id, "job-1")
         XCTAssertEqual(job.mediaID, "media-1")
         XCTAssertEqual(job.status, .converting)
-        XCTAssertEqual(job.progress, 0.42, accuracy: 0.0001)
+        XCTAssertEqual(job.profile, "h264_aac")
+        XCTAssertEqual(job.fileExtension, "mp4")
+        XCTAssertEqual(job.progress ?? -1, 0.42, accuracy: 0.0001)
         XCTAssertEqual(job.sizeBytes, 1_048_576)
         XCTAssertEqual(job.expiresAt, Date(timeIntervalSince1970: 1_700_000_000))
-        XCTAssertEqual(job.artifactExtension, "mp4")
     }
 
     func testOriginalQualityOmitsQualityFromRequest() async throws {
@@ -97,7 +137,11 @@ final class DownloadJobTests: XCTestCase {
             )
             XCTAssertEqual(object["media_id"] as? String, "media-1")
             XCTAssertNil(object["quality"])
-            return self.respond(request, json: #"{"job_id":"job-1","status":"queued"}"#)
+            return self.respond(
+                request,
+                status: 202,
+                json: self.jobJSON(id: "job-1", status: "queued")
+            )
         }
 
         let job = try await makeClient().createDownloadJob(mediaID: "media-1", quality: nil)
@@ -105,22 +149,21 @@ final class DownloadJobTests: XCTestCase {
         XCTAssertEqual(job.status, .queued)
     }
 
-    func testStatusUsesIDFallbackAndISOExpiry() async throws {
+    func testJobStatusDecodesReadyTimestampsAndFileURL() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.url?.path, "/api/v1/downloads/job-2")
             return self.respond(
                 request,
-                json: """
-                {
-                  "id": "job-2",
-                  "status": "ready",
-                  "progress": 100,
-                  "size": 2048,
-                  "expiresAt": "2026-01-01T00:00:00Z",
-                  "filename": "converted.mkv"
-                }
-                """
+                json: self.jobJSON(
+                    id: "job-2",
+                    status: "ready",
+                    progress: 1,
+                    sizeBytes: 2_048,
+                    readyAt: 1_700_000_200,
+                    expiresAt: 1_700_000_300,
+                    fileURL: "/api/v1/downloads/job-2/file"
+                )
             )
         }
 
@@ -130,8 +173,9 @@ final class DownloadJobTests: XCTestCase {
         XCTAssertEqual(job.status, .ready)
         XCTAssertEqual(job.progress, 1)
         XCTAssertEqual(job.sizeBytes, 2_048)
-        XCTAssertEqual(job.expiresAt, ISO8601DateFormatter().date(from: "2026-01-01T00:00:00Z"))
-        XCTAssertEqual(job.artifactExtension, "mkv")
+        XCTAssertEqual(job.readyAt, Date(timeIntervalSince1970: 1_700_000_200))
+        XCTAssertEqual(job.expiresAt, Date(timeIntervalSince1970: 1_700_000_300))
+        XCTAssertEqual(job.fileURL?.relativeString, "/api/v1/downloads/job-2/file")
     }
 
     func testListDecodesEnvelopeAndFailureDetails() async throws {
@@ -141,15 +185,19 @@ final class DownloadJobTests: XCTestCase {
                 request,
                 json: """
                 {
-                  "jobs": [
-                    {"job_id": "a", "status": "queued"},
-                    {
-                      "job_id": "b",
-                      "status": "failed",
-                      "error_code": "FFMPEG_UNAVAILABLE",
-                      "message": "ffmpeg is not installed"
-                    }
-                  ]
+                  "items": [
+                    \(self.jobJSON(id: "a", status: "queued")),
+                    \(self.jobJSON(
+                        id: "b",
+                        status: "failed",
+                        errorCode: "FFMPEG_UNAVAILABLE",
+                        errorMessage: "ffmpeg is not installed"
+                    ))
+                  ],
+                  "total": 2,
+                  "offset": 0,
+                  "limit": 200,
+                  "has_more": false
                 }
                 """
             )
@@ -161,6 +209,23 @@ final class DownloadJobTests: XCTestCase {
         XCTAssertEqual(jobs[1].status, .failed)
         XCTAssertEqual(jobs[1].errorCode, "FFMPEG_UNAVAILABLE")
         XCTAssertEqual(jobs[1].errorMessage, "ffmpeg is not installed")
+    }
+
+    func testUnknownStatusFailsDecoding() async {
+        MockURLProtocol.handler = { request in
+            self.respond(request, json: self.jobJSON(id: "job-3", status: "paused"))
+        }
+
+        do {
+            _ = try await makeClient().downloadJob(id: "job-3")
+            XCTFail("Expected an unknown status to fail decoding")
+        } catch let error as APIError {
+            guard case .decodingFailed = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
     }
 
     func testFileRequestTargetsArtifactEndpoint() throws {
@@ -193,7 +258,9 @@ final class DownloadJobTests: XCTestCase {
                 request,
                 status: 429,
                 headers: ["Retry-After": "10"],
-                json: #"{"code":"QUEUE_FULL","message":"Queue full"}"#
+                json: """
+                {"error": {"code": "QUEUE_FULL", "message": "Queue full", "details": null}}
+                """
             )
         }
 
@@ -214,7 +281,9 @@ final class DownloadJobTests: XCTestCase {
             self.respond(
                 request,
                 status: 415,
-                json: #"{"code":"UNSUPPORTED_MEDIA","message":"Cannot convert this file"}"#
+                json: """
+                {"error": {"code": "UNSUPPORTED_MEDIA", "message": "Cannot convert this file", "details": null}}
+                """
             )
         }
 
@@ -233,7 +302,9 @@ final class DownloadJobTests: XCTestCase {
             self.respond(
                 request,
                 status: 422,
-                json: #"{"code":"PROBE_FAILED","message":"Could not analyze this file"}"#
+                json: """
+                {"error": {"code": "PROBE_FAILED", "message": "Could not analyze this file", "details": null}}
+                """
             )
         }
 
@@ -245,6 +316,25 @@ final class DownloadJobTests: XCTestCase {
             XCTAssertFalse(error.isUnsupportedMedia)
             XCTAssertFalse(error.isQueueFull)
             XCTAssertEqual(error.code, "PROBE_FAILED")
+        }
+    }
+
+    func testResponseRequiresProgressKey() async {
+        MockURLProtocol.handler = { request in
+            let json = self.jobJSON(id: "job-1", status: "queued")
+                .replacingOccurrences(of: "\"progress\": null,", with: "")
+            return self.respond(request, status: 202, json: json)
+        }
+
+        do {
+            _ = try await makeClient().createDownloadJob(mediaID: "media-1")
+            XCTFail("Expected a missing nullable field to fail decoding")
+        } catch let error as APIError {
+            guard case .decodingFailed = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        } catch {
+            XCTFail("Unexpected error: \(error)")
         }
     }
 }

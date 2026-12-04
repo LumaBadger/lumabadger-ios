@@ -71,8 +71,11 @@ final class PlaybackControllerTests: XCTestCase {
             let body: String
             if url.path.hasSuffix("/playback/session") {
                 body = """
-                {"mode":"hls","playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
-                "duration_seconds":600,"resume_position_seconds":0}
+                {"mode":"hls","session_id":"session-1",\
+                "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
+                "start_seconds":0,"duration_seconds":600,"resume_position_seconds":0,\
+                "subtitle_tracks":[]}
                 """
             } else if url.path.contains("/media/") {
                 body = #"{"format_name":"mp4","duration_seconds":600,"streams":[]}"#
@@ -109,8 +112,11 @@ final class ResumeStartTests: XCTestCase {
             let body: String
             if url.path.hasSuffix("/playback/session") {
                 body = """
-                {"mode":"hls","playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
-                "duration_seconds":600,"resume_position_seconds":132}
+                {"mode":"hls","session_id":"session-1",\
+                "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
+                "start_seconds":0,"duration_seconds":600,"resume_position_seconds":132,\
+                "subtitle_tracks":[]}
                 """
             } else if url.path.contains("/media/") {
                 body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
