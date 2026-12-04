@@ -97,13 +97,12 @@ final class APIClientTests: XCTestCase {
         items: String,
         total: Int = 0,
         offset: Int = 0,
-        limit: Int? = 200,
+        limit: Int = 200,
         hasMore: Bool = false
     ) -> String {
         let parent = parentPath.map { "\"\($0)\"" } ?? "null"
         let source = sourceID.map { "\"\($0)\"" } ?? "null"
         let directory = directoryID.map { "\"\($0)\"" } ?? "null"
-        let limitValue = limit.map(String.init) ?? "null"
         return """
         {
           "path": "\(path)",
@@ -113,7 +112,7 @@ final class APIClientTests: XCTestCase {
           "items": [\(items)],
           "total": \(total),
           "offset": \(offset),
-          "limit": \(limitValue),
+          "limit": \(limit),
           "has_more": \(hasMore)
         }
         """
@@ -171,7 +170,35 @@ final class APIClientTests: XCTestCase {
         XCTAssertNotNil(listing.items[0].modifiedAt)
         XCTAssertEqual(listing.items[1].kind, .folder)
         XCTAssertEqual(listing.total, 2)
+        XCTAssertEqual(listing.limit, 200)
         XCTAssertFalse(listing.hasMore)
+    }
+
+    func testBrowseRejectsNullLimit() async {
+        MockURLProtocol.handler = { request in
+            let listing = self.browseListingJSON(
+                path: "/Movies",
+                parentPath: "/",
+                sourceID: "movies",
+                directoryID: "dir-root",
+                items: """
+                {"id": "v1", "name": "Trip.mp4", "path": "/Movies/Trip.mp4", "kind": "video", "size_bytes": 1, "modified_at": null}
+                """
+            )
+            .replacingOccurrences(of: "\"limit\": 200,", with: "\"limit\": null,")
+            return self.response(for: request, json: listing)
+        }
+
+        do {
+            _ = try await makeClient().browse(path: "/Movies")
+            XCTFail("Expected null limit to fail decoding")
+        } catch let error as APIError {
+            guard case .decodingFailed = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
     }
 
     func testPairSendsPINAndDecodesToken() async throws {
@@ -955,7 +982,7 @@ final class APIClientTests: XCTestCase {
         }
     }
 
-    func testBrowseRejectsMissingRequiredNullableKeys() async {
+    func testBrowseRejectsMissingRequiredKeys() async {
         MockURLProtocol.handler = { request in
             let listing = self.browseListingJSON(
                 path: "/",
@@ -972,7 +999,7 @@ final class APIClientTests: XCTestCase {
 
         do {
             _ = try await makeClient().browseSource(sourceID: "movies")
-            XCTFail("Expected missing modified_at/limit to fail decoding")
+            XCTFail("Expected missing modified_at/limit keys to fail decoding")
         } catch let error as APIError {
             guard case .decodingFailed = error else {
                 return XCTFail("Unexpected error: \(error)")

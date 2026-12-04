@@ -26,7 +26,7 @@ public struct BrowseListing: Codable, Hashable, Sendable {
     public var items: [MediaItem]
     public var total: Int
     public var offset: Int
-    public var limit: Int?
+    public var limit: Int
     public var hasMore: Bool
 
     public init(
@@ -37,7 +37,7 @@ public struct BrowseListing: Codable, Hashable, Sendable {
         items: [MediaItem],
         total: Int = 0,
         offset: Int = 0,
-        limit: Int? = nil,
+        limit: Int = 200,
         hasMore: Bool = false
     ) {
         self.path = path
@@ -72,7 +72,7 @@ public struct BrowseListing: Codable, Hashable, Sendable {
         self.items = try container.decode([MediaItem].self, forKey: .items)
         self.total = try container.decode(Int.self, forKey: .total)
         self.offset = try container.decode(Int.self, forKey: .offset)
-        self.limit = try container.decode(Int?.self, forKey: .limit)
+        self.limit = try container.decode(Int.self, forKey: .limit)
         self.hasMore = try container.decode(Bool.self, forKey: .hasMore)
     }
 
