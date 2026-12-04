@@ -1,0 +1,139 @@
+# OpenVideo iOS Gap Report — API Contract v11.0.1
+
+Audit date: 2026-12-04
+Contract: `contracts/openapi.yaml` v11.0.1
+Changelog reviewed: `contracts/CHANGELOG.md`
+Scope: all 33 operations, 29 component schemas, shared parameters, enums, request bodies, response bodies, and error responses.
+
+## Result
+
+No PARTIAL, DIVERGENT, or MISSING client items remain. The playback discriminated union and the inconsistent nullable `BrowseListing.limit` are recorded as spec issues in `contracts/deviations.md`; the client implements both spec shapes without a local workaround.
+
+The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.convertToSnakeCase`, and every custom `CodingKeys` declaration uses the converted camel-case keys. Datetimes use a custom ISO-8601 decoder that accepts timestamps with or without fractional seconds. Unknown enum values fail only where the contract marks the enum closed.
+
+## Shared parameters
+
+| Spec item | Status | Client file:line | Notes |
+|---|---|---|---|
+| `MediaId` path parameter | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:108` | Used by media, stream, download, thumbnail, playback, subtitle, and history methods; path-escaped. |
+| `DeviceId` path parameter | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:142` | Used by device revocation. |
+| `JobId` path parameter | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:368` | Used by job get, delete, file, and acknowledge methods. |
+| `SessionId` path parameter | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:266` | Session deletion and HLS URLs are built from the returned session. |
+| `SourceId` path parameter | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:172` | Used by source browse. |
+| `Limit` query parameter | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:150` | Optional, `1...1000`, omitted when nil; used by browse and list endpoints. |
+| `Offset` query parameter | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:150` | Optional, `>= 0`, omitted when nil. |
+| `Range` header | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:398` | Callers add `Range` to the download file request; URLSession/AVPlayer issue range requests for media and HLS. |
+| `bearerAuth` security scheme | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:430` | Bearer token is attached to JSON and media requests; `PlaybackController.swift:602` attaches it to AVURLAsset requests. |
+| `Unauthorized` (401) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Typed status/envelope; `isUnauthorized` means exactly 401. |
+| `Forbidden` (403) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Distinct from 401 via `isForbidden`. |
+| `NotFound` (404) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Preserved status and envelope. |
+| `ValidationError` (422) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:4` | `loc` accepts strings and integers; integers are normalized to strings for display. |
+| `RangeNotSatisfiable` (416) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Preserved status and envelope for transfer restart handling. |
+| `ServiceUnavailable` (503) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Preserved status, envelope, and `Retry-After` where applicable. |
+
+## Endpoint audit
+
+| Spec item | Status | Client file:line | Notes |
+|---|---|---|---|
+| `GET /api/v1/server/info` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:108` | Unauthenticated probe; no parameters; `ServerInfo` response. 401/403/404/422/503 use the typed envelope. |
+| `GET /api/v1/server/endpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:113` | Authenticated; `ServerEndpoints` response; 404 is treated as no advertised endpoints by connection code. |
+| `POST /api/v1/auth/pin` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:121` | No body; `PinResponse`; 401/403/404/422/503 typed. |
+| `POST /api/v1/auth/pair` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:128` | `PairRequest` body; `PairedDeviceResponse`; 401/403/404/409/422/429/503 typed. |
+| `GET /api/v1/auth/devices` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:135` | Returns `[DeviceInfo]`; 401 typed. |
+| `DELETE /api/v1/auth/devices/{device_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:142` | 204; 401/403/404/422 typed. |
+| `GET /api/v1/sources` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:168` | Returns `[SourceSummary]`; 401/403/503 typed. |
+| `GET /api/v1/sources/{source_id}/browse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:172` | Optional `path`, `limit`, `offset`; `BrowseListing`; 401/403/404/422/503 typed. |
+| `GET /api/v1/browse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:150` | Virtual root listing; optional `limit`, `offset`; `BrowseListing`. |
+| `GET /api/v1/browse/{directory_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:184` | Optional `limit`, `offset`; `BrowseListing`; 401/403/404/422/503 typed. |
+| `GET /api/v1/media/{media_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:316` | `MediaProbeResult`; 401/403/404/422/503 typed. |
+| `GET /api/v1/media/{media_id}/stream` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` | Direct-play URL comes from `DirectPlaybackResponse.stream_url`; AVURLAsset adds bearer auth and supports ranges. |
+| `GET /api/v1/media/{media_id}/download` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:341` | Original-file request builder; 401/403/404 typed by transfer code. |
+| `GET /api/v1/download/{media_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:341` | Deprecated server alias; client intentionally uses the canonical `/media/{media_id}/download` path. |
+| `GET /api/v1/thumbnails/{media_id}.jpg` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:334` | JPEG/artwork request builder; 401/403/404/415/422/503 typed. |
+| `GET /api/v1/thumbnails/{media_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:334` | Deprecated alias; client intentionally uses the `.jpg` path. |
+| `POST /api/v1/playback/session` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:214` | `PlaybackSessionRequest` body; 201 direct/HLS response decoded through a mode envelope; 401/403/404/415/422/429/503 typed. |
+| `DELETE /api/v1/playback/{session_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:266` | 204; 401 typed. |
+| `GET /api/v1/playback/{session_id}/master.m3u8` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` | AVPlayer loads the returned playlist URL; bearer auth is attached to asset requests, including playlist/segment fetches. |
+| `GET /api/v1/playback/{session_id}/stream.m3u8` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` | Loaded by AVPlayer from the master playlist; 401/404/502/503 surface through item failure/retry. |
+| `GET /api/v1/playback/{session_id}/{segment_name}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` | Loaded by AVPlayer with authenticated asset headers; 401/404/502/503 surface through item failure/retry. |
+| `GET /api/v1/subtitles/{media_id}/sidecar/{track_index}.vtt` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:323` | Sidecar URLs are taken from `PlaybackSubtitleTrack.url`; fallback construction is only used when a session omits tracks. |
+| `GET /api/v1/subtitles/{media_id}/{track_id}.vtt` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:323` | Embedded-track URL builder and session-advertised URL support; WebVTT decoded by the player. |
+| `PUT /api/v1/history/{media_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:275` | `PlaybackProgressUpdate` body; `PlaybackProgressResponse`; 401/403/404/422 typed. |
+| `DELETE /api/v1/history/{media_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:304` | 204; 401/404 typed. |
+| `GET /api/v1/history` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:289` | Optional `limit`, `offset`; `HistoryListing`; 401 typed. |
+| `DELETE /api/v1/history` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:310` | 204; 401 typed. |
+| `POST /api/v1/downloads` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:350` | `DownloadCreateRequest` body; 200 reuse and 202 create both decode `DownloadJobResponse`; 401/403/404/415/422/429/503 typed. |
+| `GET /api/v1/downloads` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:375` | Optional `limit`, `offset`; `DownloadListing`; 401 typed. |
+| `GET /api/v1/downloads/{job_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:368` | `DownloadJobResponse`; 401/404/410 typed, with job error metadata preserved. |
+| `DELETE /api/v1/downloads/{job_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:408` | 204; 401/404 typed. |
+| `GET /api/v1/downloads/{job_id}/file` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:398` | Request builder supports 200/206 and caller-supplied `Range`; 401/404/409/410/416 typed. |
+| `POST /api/v1/downloads/{job_id}/acknowledge` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:402` | 204; 401/404/409/410 typed. |
+
+## Schema audit
+
+| Spec item | Status | Client file:line | Notes |
+|---|---|---|---|
+| `ErrorResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:58` | Single required `error` member. |
+| `ErrorDetail` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:45` | Required `code`, `message`, always-present nullable `details`. |
+| `ValidationError` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:4` | Required `loc`, `msg`, `type`; extra `input`/`ctx` response fields are ignored. |
+| `AudioCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:19` | Required `containers`, `codecs`. |
+| `BrowseItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:159` | Required nullable `size_bytes` and `modified_at`; closed kind enum with `.other` fallback is not used for unknown wire values. |
+| `BrowseListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:21` | All required keys enforced; `limit` modeled as nullable per spec; see deviation D2. |
+| `ClientCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:69` | Required codec/container arrays encoded with request. |
+| `Quality` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:28` | Wire values `low`, `medium`, `high`; local `.original` omits the request field as documented. |
+| `DeviceInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PairedDevice.swift:4` | Required `id`, `device_name`, Unix `paired_at`, `last_seen_at`. |
+| `DirectPlaybackResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:6` | Direct fields required and decoded; mode envelope handles the spec union; see deviation D1. |
+| `DownloadCreateRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:98` | Required `media_id`; optional `quality` omitted for Original; optional `client_capabilities`. |
+| `DownloadJobResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:5` | All required nullable fields enforced; timestamps are Unix epoch seconds; closed status enum. |
+| `DownloadListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:90` | Required non-null integer `limit`; full envelope decoded. |
+| `HistoryItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:16` | Required nullable `name`, enum kind, availability, progress and epoch timestamp. |
+| `HistoryListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:235` | Required `items`, `total`, `offset`, non-null `limit`, `has_more`. |
+| `HlsPlaybackResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:6` | HLS fields required and decoded; mode envelope handles the spec union; see deviation D1. |
+| `MediaProbeResult` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:96` | `format_name` and `duration_seconds` required nullable; required `streams`. |
+| `MediaStreamInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:3` | All spec-required nullable fields are present and required on decode. |
+| `PairRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:215` | Required `pin`, `device_name`. |
+| `PairedDeviceResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:166` | `id`, `device_name`, `token`, `paired_at`. |
+| `PinResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:197` | `pin`, `expires_at`, `expires_in`. |
+| `PlaybackProgressResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:77` | Required media/progress fields. |
+| `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:225` | Position and duration encoded with snake-case conversion. |
+| `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` | Required `media_id`, `client_capabilities`, `start_seconds`; optional `quality`. |
+| `PlaybackSubtitleTrack` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:8` | Required nullable language/label/codec; required `id`, closed `kind`, `url`; unknown `kind` cannot occur under the closed spec enum. |
+| `ServerEndpoint` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:28` | Wire DTO at `ServerDTOs.swift:132`; URL, kind, and required label decoded. |
+| `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:150` | Required `server_id`, `endpoints`. |
+| `ServerInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:59` | Required server identity, version, pairing flags, capability metadata, and audio capabilities. |
+| `SourceSummary` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:4` | Required `id`, `name`; optional nullable description. |
+
+## Enum audit
+
+| Spec enum | Status | Client file:line | Notes |
+|---|---|---|---|
+| `BrowseItem.kind` (`folder`, `video`, `audio`, `image`, `other`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:160` | Closed spec enum; `.other` is a real wire case. Unknown values fail decoding. |
+| `DownloadJobResponse.status` (`queued`, `converting`, `ready`, `failed`, `canceled`, `expired`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:4` | Spec marks closed; unknown values fail decoding, matching server persistence-error semantics. |
+| `Quality` (`low`, `medium`, `high`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:28` | Closed wire enum; local `.original` is not a wire value and omits the field. |
+| `ServerEndpoint.kind` (`external`, `bonjour`, `lan`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:4` | Wire subset supported; extra `manual`/`legacy` cases exist for locally saved candidates only. |
+| `PlaybackSubtitleTrack.kind` (`embedded`, `sidecar`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:9` | Closed spec enum; maps wire value to subtitle loading behavior. |
+| `PlaybackResponse.mode` (`direct`, `hls`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:3` | Discriminator decoded before mode-specific fields; closed spec enum. |
+| `HistoryItem.kind` (`folder`, `video`, `audio`, `image`, `other`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:16` | Reuses the media kind model; required on every history item. |
+| Server capability strings | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:48` | Raw capability strings are preserved; typed cases cover known values and unknown strings remain usable. |
+
+## Error behaviour audit
+
+| Spec item | Status | Client file:line | Notes |
+|---|---|---|---|
+| Error envelope on all non-2xx JSON responses | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:493` | Decodes `ErrorResponse`, retains HTTP status and `Retry-After`. |
+| 401 vs 403 distinction | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | `isUnauthorized` is 401-only; `isForbidden` is 403. Tests cover separation. |
+| 404 handling | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Preserved for stale-media and missing-resource paths. |
+| 409/410/415/416/429/503 handling | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Status and envelope preserved; download mapping surfaces queue/full, expired, unsupported, range, and capacity errors. |
+| Uppercase download domain codes | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobError.swift:6` | Specialized metadata preserves `QUEUE_FULL`, `FFMPEG_UNAVAILABLE`, and related codes. |
+
+## Implementation checklist
+
+- [x] Shared error envelope, HTTP status semantics, retry metadata.
+- [x] Shared server, device, source, browse, media, playback, history, and download models.
+- [x] Exact snake-case wire keys and required/nullable handling.
+- [x] Closed-enum vs. open-string decoding.
+- [x] API client endpoint methods, paths, query parameters, headers, and bodies.
+- [x] Direct/HLS playback response handling and authenticated media URLs.
+- [x] Repositories, view models, player, and UI call sites updated to the new shapes.
+- [x] Wire-format fixtures for models, endpoints, playback, history, and download jobs.
+- [x] `swift test --disable-sandbox` passes for all package test targets.
