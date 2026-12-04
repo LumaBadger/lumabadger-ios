@@ -1,26 +1,25 @@
 import Foundation
 
-/// The server-side lifecycle of a conversion-and-download job.
-public enum DownloadJobStatus: String, Codable, Sendable, CaseIterable {
+/// The closed lifecycle of a server-side conversion-and-download job.
+public enum DownloadJobStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case queued
     case converting
     case ready
     case failed
     case canceled
     case expired
-    case unknown
 
     public var isActive: Bool {
         switch self {
         case .queued, .converting: return true
-        case .ready, .failed, .canceled, .expired, .unknown: return false
+        case .ready, .failed, .canceled, .expired: return false
         }
     }
 
     public var isTerminal: Bool {
         switch self {
         case .failed, .canceled, .expired: return true
-        case .queued, .converting, .ready, .unknown: return false
+        case .queued, .converting, .ready: return false
         }
     }
 }
@@ -42,40 +41,66 @@ public enum DownloadQuality: String, Codable, Sendable, CaseIterable {
 /// A conversion-and-download job as reported by the server.
 public struct DownloadJob: Identifiable, Codable, Hashable, Sendable {
     public var id: String
-    public var mediaID: String?
+    public var mediaID: String
     public var status: DownloadJobStatus
-    public var progress: Double
+    public var profile: String
+    public var fileExtension: String
+    public var progress: Double?
     public var sizeBytes: Int64?
-    public var expiresAt: Date?
     public var errorCode: String?
     public var errorMessage: String?
-    public var artifactExtension: String?
-    public var quality: DownloadQuality?
-    public var createdAt: Date?
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var readyAt: Date?
+    public var expiresAt: Date?
+    public var fileURL: URL?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case mediaID = "mediaId"
+        case status
+        case profile
+        case fileExtension = "extension"
+        case progress
+        case sizeBytes
+        case errorCode
+        case errorMessage
+        case createdAt
+        case updatedAt
+        case readyAt
+        case expiresAt
+        case fileURL = "fileUrl"
+    }
 
     public init(
         id: String,
-        mediaID: String? = nil,
+        mediaID: String,
         status: DownloadJobStatus,
-        progress: Double = 0,
+        profile: String,
+        fileExtension: String,
+        progress: Double? = nil,
         sizeBytes: Int64? = nil,
-        expiresAt: Date? = nil,
         errorCode: String? = nil,
         errorMessage: String? = nil,
-        artifactExtension: String? = nil,
-        quality: DownloadQuality? = nil,
-        createdAt: Date? = nil
+        createdAt: Date,
+        updatedAt: Date,
+        readyAt: Date? = nil,
+        expiresAt: Date? = nil,
+        fileURL: URL? = nil
     ) {
         self.id = id
         self.mediaID = mediaID
         self.status = status
+        self.profile = profile
+        self.fileExtension = fileExtension
         self.progress = progress
         self.sizeBytes = sizeBytes
-        self.expiresAt = expiresAt
         self.errorCode = errorCode
         self.errorMessage = errorMessage
-        self.artifactExtension = artifactExtension
-        self.quality = quality
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.readyAt = readyAt
+        self.expiresAt = expiresAt
+        self.fileURL = fileURL
     }
 }

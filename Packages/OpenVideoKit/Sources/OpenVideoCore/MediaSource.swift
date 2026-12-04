@@ -1,124 +1,90 @@
 import Foundation
 
-/// A configured media source exposed by the server.
+/// A configured media source exposed by `GET /api/v1/sources`.
 public struct MediaSource: Identifiable, Codable, Hashable, Sendable {
     public var id: String
     public var name: String
+    public var readOnly: Bool
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, readOnly: Bool) {
         self.id = id
         self.name = name
+        self.readOnly = readOnly
     }
 }
 
-/// One opaque-ID directory entry returned by a source browse request.
-public struct SourceDirectoryEntry: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, Sendable {
-        case directory
-        case video
-        case audio
-        case image
-        case file
-    }
-
-    public var id: String
-    public var name: String
-    public var kind: Kind
-    public var sizeBytes: Int64?
-    public var modifiedAt: Date?
+/// The shared paginated browse envelope returned by every browse endpoint.
+///
+/// The server serializes snake_case keys; the network decoder applies
+/// `convertFromSnakeCase`, so the acronym properties use the already-converted
+/// key names below.
+public struct BrowseListing: Codable, Hashable, Sendable {
+    public var path: String
+    public var parentPath: String?
+    public var sourceID: String?
+    public var directoryID: String?
+    public var items: [MediaItem]
+    public var total: Int
+    public var offset: Int
+    public var limit: Int?
+    public var hasMore: Bool
 
     public init(
-        id: String,
-        name: String,
-        kind: Kind,
-        sizeBytes: Int64? = nil,
-        modifiedAt: Date? = nil
+        path: String,
+        parentPath: String? = nil,
+        sourceID: String? = nil,
+        directoryID: String? = nil,
+        items: [MediaItem],
+        total: Int = 0,
+        offset: Int = 0,
+        limit: Int? = nil,
+        hasMore: Bool = false
     ) {
-        self.id = id
-        self.name = name
-        self.kind = kind
-        self.sizeBytes = sizeBytes
-        self.modifiedAt = modifiedAt
+        self.path = path
+        self.parentPath = parentPath
+        self.sourceID = sourceID
+        self.directoryID = directoryID
+        self.items = items
+        self.total = total
+        self.offset = offset
+        self.limit = limit
+        self.hasMore = hasMore
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case kind
-        case sizeBytes
-        case modifiedAt
+        case path
+        case parentPath
+        case sourceID = "sourceId"
+        case directoryID = "directoryId"
+        case items
+        case total
+        case offset
+        case limit
+        case hasMore
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        kind = try container.decode(Kind.self, forKey: .kind)
-        sizeBytes = try container.decodeIfPresent(Int64.self, forKey: .sizeBytes)
-        if let seconds = try? container.decodeIfPresent(Double.self, forKey: .modifiedAt) {
-            modifiedAt = Date(timeIntervalSince1970: seconds)
-        } else if let date = try? container.decodeIfPresent(Date.self, forKey: .modifiedAt) {
-            modifiedAt = date
-        } else {
-            modifiedAt = nil
-        }
+        self.path = try container.decode(String.self, forKey: .path)
+        self.parentPath = try container.decode(String?.self, forKey: .parentPath)
+        self.sourceID = try container.decode(String?.self, forKey: .sourceID)
+        self.directoryID = try container.decode(String?.self, forKey: .directoryID)
+        self.items = try container.decode([MediaItem].self, forKey: .items)
+        self.total = try container.decode(Int.self, forKey: .total)
+        self.offset = try container.decode(Int.self, forKey: .offset)
+        self.limit = try container.decode(Int?.self, forKey: .limit)
+        self.hasMore = try container.decode(Bool.self, forKey: .hasMore)
     }
 
-    public var mediaKind: MediaItem.Kind {
-        switch kind {
-        case .directory: return .folder
-        case .video: return .video
-        case .audio: return .audio
-        case .image: return .image
-        case .file:
-            switch (name as NSString).pathExtension.lowercased() {
-            case "mp4", "m4v", "mov", "mkv", "avi", "webm", "wmv", "asf": return .video
-            case "mp3", "m4a", "aac", "flac", "wav", "aiff", "aif", "caf", "alac", "opus": return .audio
-            case "jpg", "jpeg", "png", "heic", "heif", "gif", "webp": return .image
-            default: return .other
-            }
-        }
+    public var folders: [MediaItem] {
+        items.filter { $0.kind == .folder }
     }
 
-    public var mediaItem: MediaItem {
-        MediaItem(
-            id: id,
-            name: name,
-            path: name,
-            kind: mediaKind,
-            sizeBytes: sizeBytes,
-            modifiedAt: modifiedAt
-        )
-    }
-}
-
-/// A paginated listing addressed by opaque source and directory identifiers.
-public struct SourceDirectoryListing: Codable, Hashable, Sendable {
-    public var sourceID: String
-    public var directoryID: String
-    public var entries: [SourceDirectoryEntry]
-    public var nextCursor: String?
-
-    public init(
-        sourceID: String,
-        directoryID: String,
-        entries: [SourceDirectoryEntry],
-        nextCursor: String? = nil
-    ) {
-        self.sourceID = sourceID
-        self.directoryID = directoryID
-        self.entries = entries
-        self.nextCursor = nextCursor
+    public var playableItems: [MediaItem] {
+        items.filter(\.isPlayable)
     }
 
-    public var items: [MediaItem] {
-        entries.map(\.mediaItem)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case sourceID = "sourceId"
-        case directoryID = "directoryId"
-        case entries
-        case nextCursor
+    public var imageItems: [MediaItem] {
+        items.filter(\.isImage)
     }
 }

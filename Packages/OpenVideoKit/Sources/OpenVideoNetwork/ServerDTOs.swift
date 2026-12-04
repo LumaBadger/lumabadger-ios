@@ -57,76 +57,50 @@ public enum ServerCapability: String, Sendable {
 }
 
 public struct ServerInfo: Codable, Hashable, Sendable {
-    public var id: String?
+    public var serverID: String
     public var name: String
-    public var version: String?
-    public var pairingRequired: Bool?
-    public var pairingAvailable: Bool?
+    public var version: String
+    public var pairingRequired: Bool
+    public var pairingAvailable: Bool
+    public var capabilityVersion: Int
     public var capabilities: [String]
-    public var capabilityVersion: Int?
-    public var audioCapabilities: AudioCapabilities?
+    public var audioCapabilities: AudioCapabilities
 
     public init(
-        id: String? = nil,
+        serverID: String,
         name: String,
-        version: String? = nil,
-        pairingRequired: Bool? = nil,
-        pairingAvailable: Bool? = nil,
+        version: String,
+        pairingRequired: Bool,
+        pairingAvailable: Bool,
+        capabilityVersion: Int,
         capabilities: [String] = [],
-        capabilityVersion: Int? = nil,
-        audioCapabilities: AudioCapabilities? = nil
+        audioCapabilities: AudioCapabilities = AudioCapabilities()
     ) {
-        self.id = id
+        self.serverID = serverID
         self.name = name
         self.version = version
         self.pairingRequired = pairingRequired
         self.pairingAvailable = pairingAvailable
-        self.capabilities = capabilities
         self.capabilityVersion = capabilityVersion
+        self.capabilities = capabilities
         self.audioCapabilities = audioCapabilities
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id
         case serverID = "serverId"
         case name
         case version
         case pairingRequired
         case pairingAvailable
-        case capabilities
         case capabilityVersion
+        case capabilities
         case audioCapabilities
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(String.self, forKey: .id)
-            ?? container.decodeIfPresent(String.self, forKey: .serverID)
-        name = try container.decode(String.self, forKey: .name)
-        version = try container.decodeIfPresent(String.self, forKey: .version)
-        pairingRequired = try container.decodeIfPresent(Bool.self, forKey: .pairingRequired)
-        pairingAvailable = try container.decodeIfPresent(Bool.self, forKey: .pairingAvailable)
-        capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? []
-        capabilityVersion = try container.decodeIfPresent(Int.self, forKey: .capabilityVersion)
-        audioCapabilities = try container.decodeIfPresent(AudioCapabilities.self, forKey: .audioCapabilities)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(id, forKey: .id)
-        try container.encode(name, forKey: .name)
-        try container.encodeIfPresent(version, forKey: .version)
-        try container.encodeIfPresent(pairingRequired, forKey: .pairingRequired)
-        try container.encodeIfPresent(pairingAvailable, forKey: .pairingAvailable)
-        try container.encode(capabilities, forKey: .capabilities)
-        try container.encodeIfPresent(capabilityVersion, forKey: .capabilityVersion)
-        try container.encodeIfPresent(audioCapabilities, forKey: .audioCapabilities)
     }
 
     /// Whether the server advertises native (non-transcoded) playback for the
     /// given audio container and optional codec.
     public func supportsAudio(container: String, codec: String? = nil) -> Bool {
-        guard let audioCapabilities, audioCapabilities.supportsContainer(container) else {
+        guard audioCapabilities.supportsContainer(container) else {
             return false
         }
         if let codec {
@@ -138,7 +112,7 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     /// Conversion-and-download jobs require both the capability flag and the
     /// server's advertised API version.
     public var supportsDownloadJobs: Bool {
-        guard let capabilityVersion, capabilityVersion >= 4 else { return false }
+        guard capabilityVersion >= 4 else { return false }
         return capabilities.contains(ServerCapability.downloadJobs.rawValue)
     }
 
@@ -157,28 +131,27 @@ public struct ServerInfo: Codable, Hashable, Sendable {
 /// One endpoint advertised by the server.
 public struct AdvertisedServerEndpoint: Codable, Hashable, Sendable {
     public var url: URL
-    public var kind: String?
-    public var label: String?
+    public var kind: String
+    public var label: String
 
-    public init(url: URL, kind: String? = nil, label: String? = nil) {
+    public init(url: URL, kind: String, label: String) {
         self.url = url
         self.kind = kind
         self.label = label
     }
 
     public func model() -> ServerEndpoint {
-        let kind = ServerEndpointKind(rawValue: kind?.lowercased() ?? "") ?? .external
+        let kind = ServerEndpointKind(rawValue: kind.lowercased()) ?? .external
         return ServerEndpoint(url: url, kind: kind, label: label)
     }
 }
 
-/// The authenticated endpoint list exposed by newer servers. Older servers
-/// return 404, which callers should treat as "no advertised endpoints".
+/// The authenticated endpoint list exposed by newer servers.
 public struct ServerEndpointsResponse: Codable, Hashable, Sendable {
-    public var serverID: String?
+    public var serverID: String
     public var endpoints: [AdvertisedServerEndpoint]
 
-    public init(serverID: String? = nil, endpoints: [AdvertisedServerEndpoint] = []) {
+    public init(serverID: String, endpoints: [AdvertisedServerEndpoint] = []) {
         self.serverID = serverID
         self.endpoints = endpoints
     }
@@ -189,33 +162,53 @@ public struct ServerEndpointsResponse: Codable, Hashable, Sendable {
     }
 }
 
-public struct PairResponse: Codable, Hashable, Sendable {
+/// The response to `POST /api/v1/auth/pair`. `paired_at` is Unix epoch seconds.
+public struct PairedDeviceResponse: Decodable, Hashable, Sendable {
+    public var id: String
+    public var deviceName: String
     public var clientToken: String
-    public var deviceID: String?
-    public var deviceName: String?
-    public var serverName: String?
-    public var serverID: String?
+    public var pairedAt: Date
 
-    public init(
-        clientToken: String,
-        deviceID: String? = nil,
-        deviceName: String? = nil,
-        serverName: String? = nil,
-        serverID: String? = nil
-    ) {
-        self.clientToken = clientToken
-        self.deviceID = deviceID
+    public init(id: String, deviceName: String, clientToken: String, pairedAt: Date) {
+        self.id = id
         self.deviceName = deviceName
-        self.serverName = serverName
-        self.serverID = serverID
+        self.clientToken = clientToken
+        self.pairedAt = pairedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case clientToken
-        case deviceID = "deviceId"
+        case id
         case deviceName
-        case serverName
-        case serverID = "serverId"
+        case clientToken
+        case pairedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.deviceName = try container.decode(String.self, forKey: .deviceName)
+        self.clientToken = try container.decode(String.self, forKey: .clientToken)
+        let epoch = try container.decode(Int.self, forKey: .pairedAt)
+        self.pairedAt = Date(timeIntervalSince1970: Double(epoch))
+    }
+}
+
+/// The response to `POST /api/v1/auth/pin`. `expires_at` is Unix epoch seconds.
+public struct PinResponse: Codable, Hashable, Sendable {
+    public var pin: String
+    public var expiresAt: Int
+    public var expiresInSeconds: Int
+
+    public init(pin: String, expiresAt: Int, expiresInSeconds: Int) {
+        self.pin = pin
+        self.expiresAt = expiresAt
+        self.expiresInSeconds = expiresInSeconds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case pin
+        case expiresAt
+        case expiresInSeconds
     }
 }
 
@@ -239,46 +232,10 @@ struct HistoryUpdate: Encodable, Sendable {
     }
 }
 
-struct HistoryResponse: Decodable, Sendable {
+struct HistoryListing: Decodable, Sendable {
     let items: [HistoryEntry]
-}
-
-struct ErrorEnvelope: Decodable, Sendable {
-    let error: String?
-    let message: String?
-    let detail: String?
-    let code: String?
-    let errorCode: String?
-
-    var displayMessage: String? {
-        error ?? message ?? detail
-    }
-
-    /// The machine-readable code used by the download job endpoints.
-    var machineCode: String? {
-        code ?? errorCode
-    }
-
-    /// The human-readable message, preferring explicit message fields over a
-    /// bare `error` value that may itself be a machine code.
-    var userMessage: String? {
-        message ?? detail ?? error
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case error
-        case message
-        case detail
-        case code
-        case errorCode = "error_code"
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        error = try? container.decodeIfPresent(String.self, forKey: .error)
-        message = try? container.decodeIfPresent(String.self, forKey: .message)
-        detail = try? container.decodeIfPresent(String.self, forKey: .detail)
-        code = try? container.decodeIfPresent(String.self, forKey: .code)
-        errorCode = try? container.decodeIfPresent(String.self, forKey: .errorCode)
-    }
+    let total: Int
+    let offset: Int
+    let limit: Int
+    let hasMore: Bool
 }

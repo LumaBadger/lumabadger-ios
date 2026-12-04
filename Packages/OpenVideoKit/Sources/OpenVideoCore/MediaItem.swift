@@ -9,12 +9,13 @@ public struct MediaStreamInfo: Codable, Hashable, Sendable {
     public var sampleAspectRatio: String?
     public var displayAspectRatio: String?
     public var aspectRatio: Double?
-    public var rotationDegrees: Int?
+    public var rotationDegrees: Int
     public var sampleRate: Int?
     public var channels: Int?
     public var channelLayout: String?
     public var language: String?
     public var title: String?
+    public var attachedPic: Bool
 
     public init(
         index: Int,
@@ -30,7 +31,8 @@ public struct MediaStreamInfo: Codable, Hashable, Sendable {
         channels: Int? = nil,
         channelLayout: String? = nil,
         language: String? = nil,
-        title: String? = nil
+        title: String? = nil,
+        attachedPic: Bool = false
     ) {
         self.index = index
         self.codecType = codecType
@@ -46,17 +48,68 @@ public struct MediaStreamInfo: Codable, Hashable, Sendable {
         self.channelLayout = channelLayout
         self.language = language
         self.title = title
+        self.attachedPic = attachedPic
     }
 
     public var isVideo: Bool { codecType == "video" }
     public var isAudio: Bool { codecType == "audio" }
     public var isSubtitle: Bool { codecType == "subtitle" }
+
+    private enum CodingKeys: String, CodingKey {
+        case index
+        case codecType
+        case codecName
+        case width
+        case height
+        case sampleAspectRatio
+        case displayAspectRatio
+        case aspectRatio
+        case rotationDegrees
+        case sampleRate
+        case channels
+        case channelLayout
+        case language
+        case title
+        case attachedPic
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.index = try container.decode(Int.self, forKey: .index)
+        self.codecType = try container.decode(String.self, forKey: .codecType)
+        self.codecName = try container.decode(String?.self, forKey: .codecName)
+        self.width = try container.decode(Int?.self, forKey: .width)
+        self.height = try container.decode(Int?.self, forKey: .height)
+        self.sampleAspectRatio = try container.decode(String?.self, forKey: .sampleAspectRatio)
+        self.displayAspectRatio = try container.decode(String?.self, forKey: .displayAspectRatio)
+        self.aspectRatio = try container.decode(Double?.self, forKey: .aspectRatio)
+        self.rotationDegrees = try container.decode(Int.self, forKey: .rotationDegrees)
+        self.sampleRate = try container.decode(Int?.self, forKey: .sampleRate)
+        self.channels = try container.decode(Int?.self, forKey: .channels)
+        self.channelLayout = try container.decode(String?.self, forKey: .channelLayout)
+        self.language = try container.decode(String?.self, forKey: .language)
+        self.title = try container.decode(String?.self, forKey: .title)
+        self.attachedPic = try container.decode(Bool.self, forKey: .attachedPic)
+    }
 }
 
 public struct MediaDetails: Codable, Hashable, Sendable {
     public var formatName: String?
     public var durationSeconds: Double?
     public var streams: [MediaStreamInfo]
+
+    private enum CodingKeys: String, CodingKey {
+        case formatName
+        case durationSeconds
+        case streams
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.formatName = try container.decode(String?.self, forKey: .formatName)
+        self.durationSeconds = try container.decode(Double?.self, forKey: .durationSeconds)
+        self.streams = try container.decode([MediaStreamInfo].self, forKey: .streams)
+    }
 
     public init(
         formatName: String? = nil,
@@ -88,7 +141,7 @@ public struct MediaDetails: Codable, Hashable, Sendable {
         guard let width = video.width, let height = video.height, width > 0, height > 0 else {
             return nil
         }
-        let rotation = video.rotationDegrees ?? 0
+        let rotation = video.rotationDegrees
         let quarterTurned = ((rotation % 180) + 180) % 180 == 90
         return quarterTurned
             ? Double(height) / Double(width)
@@ -151,6 +204,38 @@ public struct MediaItem: Identifiable, Codable, Hashable, Sendable {
         self.mimeType = mimeType
         self.subtitleCount = subtitleCount
         self.modifiedAt = modifiedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case path
+        case kind
+        case sizeBytes
+        case durationSeconds
+        case width
+        case height
+        case rotationDegrees
+        case mimeType
+        case subtitleCount
+        case modifiedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.path = try container.decode(String.self, forKey: .path)
+        let rawKind = try container.decode(String.self, forKey: .kind)
+        self.kind = Kind(rawValue: rawKind) ?? .other
+        self.sizeBytes = try container.decode(Int64?.self, forKey: .sizeBytes)
+        self.durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        self.width = try container.decodeIfPresent(Int.self, forKey: .width)
+        self.height = try container.decodeIfPresent(Int.self, forKey: .height)
+        self.rotationDegrees = try container.decodeIfPresent(Int.self, forKey: .rotationDegrees)
+        self.mimeType = try container.decodeIfPresent(String.self, forKey: .mimeType)
+        self.subtitleCount = try container.decodeIfPresent(Int.self, forKey: .subtitleCount)
+        self.modifiedAt = try container.decode(Date?.self, forKey: .modifiedAt)
     }
 
     /// The aspect ratio the video should be displayed at, accounting for
