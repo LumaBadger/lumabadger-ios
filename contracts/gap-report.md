@@ -1,15 +1,28 @@
-# OpenVideo iOS Gap Report — API Contract v11.0.1
+# OpenVideo iOS Gap Report — API Contract v11.0.2
 
 Audit date: 2026-12-04
-Contract: `contracts/openapi.yaml` v11.0.1
+Contract: `contracts/openapi.yaml` v11.0.2
 Changelog reviewed: `contracts/CHANGELOG.md`
 Scope: all 33 operations, 29 component schemas, shared parameters, enums, request bodies, response bodies, and error responses.
 
 ## Result
 
-No PARTIAL, DIVERGENT, or MISSING client items remain. The playback discriminated union and the inconsistent nullable `BrowseListing.limit` are recorded as spec issues in `contracts/deviations.md`; the client implements both spec shapes without a local workaround.
+No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items remain. Contract v11.0.2 resolves D2 by making `BrowseListing.limit` a required non-null integer with `default: 200`; the Swift client now models and decodes it as a required `Int`. D1 remains a valid OpenAPI modeling note with no server-side fix required.
 
 The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.convertToSnakeCase`, and every custom `CodingKeys` declaration uses the converted camel-case keys. Datetimes use a custom ISO-8601 decoder that accepts timestamps with or without fractional seconds. Unknown enum values fail only where the contract marks the enum closed.
+
+## Changes since the v11.0.1 report
+
+| Change | Previous | Current |
+|---|---|---|
+| Contract version | v11.0.1 | v11.0.2 |
+| `BrowseListing.limit` | required, nullable integer (`type: [integer, "null"]`) | required, non-null integer (`type: integer`, `default: 200`) |
+| D2 (`BrowseListing.limit` inconsistency) | Open spec deviation; client accepted `null` | Resolved by the spec; client requires `Int` and rejects missing or null values |
+| Endpoints | 33 audited | No additions, removals, or shape changes |
+| Schemas | 29 audited | No additions or removals; only `BrowseListing.limit` changed |
+| Parameters, enums, error responses | Audited | No changes |
+| D1 (playback `oneOf` envelope) | Open client-modeling note | Unchanged; valid OpenAPI, no server-side fix required |
+
 
 ## Shared parameters
 
@@ -78,7 +91,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `ValidationError` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:4` | Required `loc`, `msg`, `type`; extra `input`/`ctx` response fields are ignored. |
 | `AudioCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:19` | Required `containers`, `codecs`. |
 | `BrowseItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:159` | Required nullable `size_bytes` and `modified_at`; closed kind enum with `.other` fallback is not used for unknown wire values. |
-| `BrowseListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:21` | All required keys enforced; `limit` modeled as nullable per spec; see deviation D2. |
+| `BrowseListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:21` | All required keys enforced; `limit` is a required non-null `Int` with initializer default `200`. |
 | `ClientCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:69` | Required codec/container arrays encoded with request. |
 | `Quality` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:28` | Wire values `low`, `medium`, `high`; local `.original` omits the request field as documented. |
 | `DeviceInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PairedDevice.swift:4` | Required `id`, `device_name`, Unix `paired_at`, `last_seen_at`. |
@@ -136,4 +149,5 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 - [x] Direct/HLS playback response handling and authenticated media URLs.
 - [x] Repositories, view models, player, and UI call sites updated to the new shapes.
 - [x] Wire-format fixtures for models, endpoints, playback, history, and download jobs.
+- [x] v11.0.2 `BrowseListing.limit` required non-null `Int`; missing and null values covered by tests.
 - [x] `swift test --disable-sandbox` passes for all package test targets.
