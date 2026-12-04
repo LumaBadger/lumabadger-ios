@@ -419,7 +419,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                 case .ready:
                     try? startArtifactDownload(id: id, jobID: jobID)
                     return
-                case .failed, .canceled, .expired, .unknown:
+                case .failed, .canceled, .expired:
                     return
                 case .queued, .converting:
                     break

@@ -419,9 +419,8 @@ public final class AppEnvironment {
 
         if bookmark.serverID == nil, token != nil,
            let manual = bookmark.endpoints.first(where: { $0.kind == .manual }) {
-            if let info = try? await makeProbeClient(baseURL: manual.url).serverInfo(),
-               let serverID = info.id {
-                bookmark.serverID = serverID
+            if let info = try? await makeProbeClient(baseURL: manual.url).serverInfo() {
+                bookmark.serverID = info.serverID
                 try? repository?.save(bookmark)
                 reloadBookmarks()
             }
@@ -456,7 +455,7 @@ public final class AppEnvironment {
                     guard let success = race.success else { break connectionLoop }
                     bookmark = success.bookmark
                     if bookmark.bonjourServiceName == nil,
-                       let discovered = discoveredServers.first(where: { $0.serverID == success.info.id }) {
+                       let discovered = discoveredServers.first(where: { $0.serverID == success.info.serverID }) {
                         bookmark.bonjourServiceName = discovered.serviceName
                         bookmark.bonjourDomain = discovered.domain
                     }
@@ -674,8 +673,7 @@ public final class AppEnvironment {
             let info = try await probe.serverInfo()
 
             if let expectedID = bookmark.serverID,
-               let actualID = info.id,
-               expectedID != actualID {
+               expectedID != info.serverID {
                 return .identityMismatch
             }
 
@@ -695,7 +693,7 @@ public final class AppEnvironment {
             var connected = bookmark
             _ = connected.setActiveEndpoint(id: endpoint.id)
             connected.recordEndpointResult(id: endpoint.id, succeeded: true)
-            connected.serverID = info.id ?? connected.serverID
+            connected.serverID = info.serverID
             connected.lastUsedAt = Date()
             return .success(bookmark: connected, client: client, info: info)
         } catch let error as APIError where error.isUnauthorized {
@@ -818,8 +816,7 @@ public final class AppEnvironment {
                 continue
             }
             if let expectedID = updated.serverID,
-               let actualID = info.id,
-               expectedID != actualID {
+               expectedID != info.serverID {
                 continue
             }
 
@@ -874,18 +871,14 @@ public final class AppEnvironment {
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
 
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedName = trimmedName.isEmpty ? (response.serverName ?? baseURL.host ?? "OpenVideo") : trimmedName
+        let resolvedName = trimmedName.isEmpty ? (baseURL.host ?? "OpenVideo") : trimmedName
 
         var candidates = endpoints
         if !candidates.contains(where: { $0.url == baseURL }) {
             candidates.insert(ServerEndpoint(url: baseURL, kind: .manual), at: 0)
         }
 
-        let identityMatch = response.serverID.flatMap { serverID in
-            bookmarks.first { $0.serverID == serverID }
-        }
-        var bookmark = identityMatch
-            ?? bookmarks.first { $0.baseURL == baseURL }
+        var bookmark = bookmarks.first { $0.baseURL == baseURL }
             ?? ServerBookmark(name: resolvedName, baseURL: baseURL, endpoints: candidates)
         bookmark.name = resolvedName
         bookmark.bonjourServiceName = bonjourServiceName ?? bookmark.bonjourServiceName
@@ -903,8 +896,7 @@ public final class AppEnvironment {
         } else {
             bookmark.setActiveAddress(baseURL, kind: .manual)
         }
-        bookmark.serverID = response.serverID ?? bookmark.serverID
-        bookmark.deviceID = response.deviceID ?? bookmark.deviceID
+        bookmark.deviceID = response.id
         bookmark.lastUsedAt = Date()
 
         try tokenStore.saveToken(response.clientToken, for: bookmark.id)
@@ -916,8 +908,8 @@ public final class AppEnvironment {
         downloads?.updateClient(client)
         let info = try? await client.serverInfo()
         serverInfo = info
-        if let serverID = info?.id {
-            bookmark.serverID = serverID
+        if let info {
+            bookmark.serverID = info.serverID
         }
         bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
 
@@ -940,8 +932,7 @@ public final class AppEnvironment {
         let pairingClient = OpenVideoAPIClient(configuration: APIConfiguration(baseURL: bookmark.baseURL))
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
         var updated = bookmark
-        updated.serverID = response.serverID ?? bookmark.serverID
-        updated.deviceID = response.deviceID ?? bookmark.deviceID
+        updated.deviceID = response.id
         updated.lastUsedAt = Date()
         try tokenStore.saveToken(response.clientToken, for: updated.id)
 
@@ -952,8 +943,8 @@ public final class AppEnvironment {
         downloads?.updateClient(client)
         let info = try? await client.serverInfo()
         serverInfo = info
-        if let serverID = info?.id {
-            updated.serverID = serverID
+        if let info {
+            updated.serverID = info.serverID
         }
         updated = await mergingAdvertisedEndpoints(into: updated, using: client)
 
@@ -977,12 +968,12 @@ public final class AppEnvironment {
         }
 
         var updated = bookmark
-        if let advertisedServerID = response.serverID, let currentServerID = updated.serverID,
-           advertisedServerID != currentServerID {
+        if let currentServerID = updated.serverID,
+           response.serverID != currentServerID {
             return bookmark
         }
-        if updated.serverID == nil, let advertisedServerID = response.serverID {
-            updated.serverID = advertisedServerID
+        if updated.serverID == nil {
+            updated.serverID = response.serverID
         }
 
         let activeURL = updated.baseURL

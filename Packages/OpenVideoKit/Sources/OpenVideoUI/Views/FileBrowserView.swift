@@ -133,7 +133,7 @@ public struct FileBrowserView: View {
                 }
             }
 
-            if model.nextCursor != nil {
+            if model.nextOffset != nil {
                 Section {
                     Button {
                         Task { await model.loadMore() }
@@ -149,8 +149,8 @@ public struct FileBrowserView: View {
                         }
                     }
                     .disabled(model.isLoading)
-                    .task(id: model.nextCursor) {
-                        guard model.nextCursor != nil, !model.isLoading else { return }
+                    .task(id: model.nextOffset) {
+                        guard model.nextOffset != nil, !model.isLoading else { return }
                         await model.loadMore()
                     }
                 }

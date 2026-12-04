@@ -61,11 +61,11 @@ public struct OfflineMediaRepository: Sendable {
             guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
             record.jobID = job.id
             record.serverStatus = job.status.rawValue
-            record.jobProgress = job.progress
+            record.jobProgress = job.progress ?? 0
             record.expiresAt = job.expiresAt?.timeIntervalSince1970
             record.errorCode = job.errorCode
-            if let extensionName = job.artifactExtension, !extensionName.isEmpty {
-                record.artifactExtension = extensionName
+            if !job.fileExtension.isEmpty {
+                record.artifactExtension = job.fileExtension
             }
             if let size = job.sizeBytes, size > 0 {
                 record.totalBytes = size
@@ -93,10 +93,6 @@ public struct OfflineMediaRepository: Sendable {
                 record.state = DownloadState.failed.rawValue
                 record.errorMessage = job.errorMessage
                     ?? "The converted file expired before it was downloaded."
-            case .unknown:
-                record.state = DownloadState.failed.rawValue
-                record.errorMessage = job.errorMessage
-                    ?? "The server reported an unrecognized conversion status."
             }
 
             record.updatedAt = date.timeIntervalSince1970

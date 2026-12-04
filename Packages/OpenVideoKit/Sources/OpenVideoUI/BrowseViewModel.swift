@@ -14,9 +14,9 @@ enum BrowseLocation: Hashable, Codable, Sendable {
 @MainActor
 @Observable
 public final class BrowseViewModel {
-    public private(set) var listing: DirectoryListing?
+    public private(set) var listing: BrowseListing?
     public private(set) var isLoading = false
-    public private(set) var nextCursor: String?
+    public private(set) var nextOffset: Int?
     public var errorMessage: String?
     public private(set) var historyEntries: [String: HistoryEntry] = [:]
     public private(set) var hasHistoryData = false
@@ -114,8 +114,8 @@ public final class BrowseViewModel {
     }
 
     public func loadMore() async {
-        guard let cursor = nextCursor, !isLoading else { return }
-        await fetch(cursor: cursor)
+        guard let offset = nextOffset, !isLoading else { return }
+        await fetch(offset: offset)
     }
 
     /// Re-browses this folder after a 404 from a stale opaque media ID and
@@ -128,7 +128,7 @@ public final class BrowseViewModel {
             }) {
                 return match.id
             }
-            guard nextCursor != nil else { return nil }
+            guard nextOffset != nil else { return nil }
             await loadMore()
         }
     }
@@ -145,32 +145,32 @@ public final class BrowseViewModel {
         }
     }
 
-    private func fetch(cursor: String? = nil) async {
+    private func fetch(offset: Int? = nil) async {
         isLoading = true
         defer { isLoading = false }
         do {
             switch location {
             case let .path(path):
-                if path == "/", cursor == nil {
+                if path == "/", offset == nil {
                     let sources = try await client.sources()
-                    listing = DirectoryListing(
+                    listing = BrowseListing(
                         path: "/",
-                        parentPath: nil,
                         items: sources.map {
                             MediaItem(id: $0.id, name: $0.name, path: "/\($0.id)", kind: .folder)
-                        }
+                        },
+                        total: sources.count
                     )
-                    nextCursor = nil
+                    nextOffset = nil
                 } else {
-                    listing = try await client.browse(path: path)
-                    nextCursor = nil
+                    let page = try await client.browse(path: path, offset: offset)
+                    apply(page, replacing: offset == nil)
                 }
             case let .source(id, _):
-                let page = try await client.browseSource(sourceID: id, cursor: cursor)
-                apply(page, replacing: cursor == nil, requestedCursor: cursor)
+                let page = try await client.browseSource(sourceID: id, offset: offset)
+                apply(page, replacing: offset == nil)
             case let .directory(id, _):
-                let page = try await client.browseDirectory(directoryID: id, cursor: cursor)
-                apply(page, replacing: cursor == nil, requestedCursor: cursor)
+                let page = try await client.browseDirectory(directoryID: id, offset: offset)
+                apply(page, replacing: offset == nil)
             }
             errorMessage = nil
         } catch {
@@ -178,21 +178,25 @@ public final class BrowseViewModel {
         }
     }
 
-    private func apply(
-        _ page: SourceDirectoryListing,
-        replacing: Bool,
-        requestedCursor: String?
-    ) {
+    private func apply(_ page: BrowseListing, replacing: Bool) {
         let existing = replacing ? [] : (listing?.items ?? [])
         var seen = Set(existing.map(\.id))
         var items = existing
         for item in page.items where seen.insert(item.id).inserted {
             items.append(item)
         }
-        listing = DirectoryListing(path: path, parentPath: nil, items: items)
-        // A server that repeats the cursor would otherwise make the browser
-        // request the same page forever.
-        nextCursor = page.nextCursor == requestedCursor ? nil : page.nextCursor
+        listing = BrowseListing(
+            path: page.path,
+            parentPath: page.parentPath,
+            sourceID: page.sourceID,
+            directoryID: page.directoryID,
+            items: items,
+            total: page.total,
+            offset: page.offset,
+            limit: page.limit,
+            hasMore: page.hasMore
+        )
+        nextOffset = page.hasMore ? page.offset + page.items.count : nil
     }
 }
 #endif

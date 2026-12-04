@@ -157,12 +157,12 @@ public final class PlaybackController {
             : session.subtitles
 
         var resume = session.resumePositionSeconds
-        if resume == nil,
+        if resume == 0,
            let history = await historyValue,
            let entry = history.first(where: { $0.mediaID == mediaID }) {
             resume = entry.positionSeconds
         }
-        if let resume, resume > 0 {
+        if resume > 0 {
             let decision = ResumePolicy.decision(
                 position: resume,
                 duration: session.durationSeconds ?? details?.durationSeconds
@@ -426,7 +426,7 @@ public final class PlaybackController {
             if let previous {
                 await previous.value
             }
-            try? await api.updateHistory(mediaID: mediaID, position: position, duration: duration)
+            _ = try? await api.updateHistory(mediaID: mediaID, position: position, duration: duration)
         }
     }
 

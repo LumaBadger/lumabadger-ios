@@ -327,9 +327,9 @@ public struct VideoPlayerView: View {
                         Task { await controller.selectSubtitle(track.id) }
                     } label: {
                         if controller.selectedSubtitleID == track.id {
-                            Label(track.label, systemImage: "checkmark")
+                            Label(track.label ?? "Subtitle", systemImage: "checkmark")
                         } else {
-                            Text(track.label)
+                            Text(track.label ?? "Subtitle")
                         }
                     }
                 }

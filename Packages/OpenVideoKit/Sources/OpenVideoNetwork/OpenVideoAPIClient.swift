@@ -1,32 +1,83 @@
 import Foundation
 import OpenVideoCore
 
-/// The server's playback response. Direct sessions expose `stream_url`, HLS
-/// sessions expose `playlist_url`, and older responses use `url`.
-private struct PlaybackSessionResponse: Decodable {
+/// The discriminated playback response. Direct sessions expose `stream_url`,
+/// HLS sessions expose `playlist_url`; `mode` selects the active member.
+private struct PlaybackResponseEnvelope: Decodable {
     var mode: PlaybackMode
-    var url: URL?
-    var streamUrl: URL?
-    var playlistUrl: URL?
-    var sessionId: String?
+    var streamURL: URL?
+    var playlistURL: URL?
+    var sessionID: String?
     var videoEncoder: String?
-    var subtitles: [SubtitleTrack]?
-    var subtitleTracks: [SubtitleTrack]?
-    var resumePositionSeconds: Double?
+    var remux: Bool?
+    var audioOnly: Bool?
+    var startSeconds: Double?
     var durationSeconds: Double?
+    var resumePositionSeconds: Double?
+    var subtitleTracks: [SubtitleTrack]?
+
+    enum CodingKeys: String, CodingKey {
+        case mode
+        case streamURL = "streamUrl"
+        case playlistURL = "playlistUrl"
+        case sessionID = "sessionId"
+        case videoEncoder
+        case remux
+        case audioOnly
+        case startSeconds
+        case durationSeconds
+        case resumePositionSeconds
+        case subtitleTracks
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let mode = try container.decode(PlaybackMode.self, forKey: .mode)
+        self.mode = mode
+        self.durationSeconds = try container.decode(Double?.self, forKey: .durationSeconds)
+        self.resumePositionSeconds = try container.decode(Double.self, forKey: .resumePositionSeconds)
+        self.subtitleTracks = try container.decode([SubtitleTrack].self, forKey: .subtitleTracks)
+
+        switch mode {
+        case .direct:
+            self.streamURL = try container.decode(URL.self, forKey: .streamURL)
+            self.playlistURL = nil
+            self.sessionID = nil
+            self.videoEncoder = nil
+            self.remux = nil
+            self.audioOnly = nil
+            self.startSeconds = nil
+        case .hls:
+            self.sessionID = try container.decode(String.self, forKey: .sessionID)
+            self.playlistURL = try container.decode(URL.self, forKey: .playlistURL)
+            self.videoEncoder = try container.decode(String.self, forKey: .videoEncoder)
+            self.remux = try container.decode(Bool.self, forKey: .remux)
+            self.audioOnly = try container.decode(Bool.self, forKey: .audioOnly)
+            self.startSeconds = try container.decode(Double.self, forKey: .startSeconds)
+            self.streamURL = nil
+        }
+    }
 }
 
 private struct PlaybackSessionRequest: Encodable {
     var mediaId: String
     var clientCapabilities: ClientPlaybackCapabilities
+    var quality: String?
+    var startSeconds: Double
 }
 
-private struct ClientPlaybackCapabilities: Encodable {
-    var videoCodecs: [String]
-    var audioCodecs: [String]
-    var containers: [String]
+public struct ClientPlaybackCapabilities: Encodable, Sendable {
+    public var videoCodecs: [String]
+    public var audioCodecs: [String]
+    public var containers: [String]
 
-    static let appleNative = ClientPlaybackCapabilities(
+    public init(videoCodecs: [String], audioCodecs: [String], containers: [String]) {
+        self.videoCodecs = videoCodecs
+        self.audioCodecs = audioCodecs
+        self.containers = containers
+    }
+
+    public static let appleNative = ClientPlaybackCapabilities(
         videoCodecs: ["h264", "hevc"],
         audioCodecs: ["aac", "alac", "mp3", "pcm"],
         containers: ["mp4", "m4v", "mov", "m4a", "mp3", "wav", "caf", "aiff", "aif", "aac", "adts"]
@@ -58,8 +109,7 @@ public struct OpenVideoAPIClient: Sendable {
         try await send(try request("GET", path: "api/v1/server/info"), as: ServerInfo.self)
     }
 
-    /// Fetches the endpoints advertised by the server. Older servers that do
-    /// not implement this endpoint return 404; callers can ignore that error.
+    /// Fetches the endpoints advertised by the server.
     public func serverEndpoints() async throws -> ServerEndpointsResponse {
         try await send(
             try request("GET", path: "api/v1/server/endpoints"),
@@ -67,11 +117,19 @@ public struct OpenVideoAPIClient: Sendable {
         )
     }
 
-    public func pair(pin: String, deviceName: String) async throws -> PairResponse {
+    /// Issues a short-lived pairing PIN. Only succeeds for loopback requests.
+    public func issuePairingPin() async throws -> PinResponse {
+        try await send(
+            try request("POST", path: "api/v1/auth/pin"),
+            as: PinResponse.self
+        )
+    }
+
+    public func pair(pin: String, deviceName: String) async throws -> PairedDeviceResponse {
         let body = try makeEncoder().encode(PairRequest(pin: pin, deviceName: deviceName))
         var request = try request("POST", path: "api/v1/auth/pair", body: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        return try await send(request, as: PairResponse.self)
+        return try await send(request, as: PairedDeviceResponse.self)
     }
 
     public func pairedDevices() async throws -> [PairedDevice] {
@@ -89,13 +147,22 @@ public struct OpenVideoAPIClient: Sendable {
         _ = try await sendWithoutContent(request)
     }
 
-    public func browse(path: String) async throws -> DirectoryListing {
-        let request = try request(
-            "GET",
-            path: "api/v1/browse",
-            query: [URLQueryItem(name: "path", value: path)]
+    public func browse(
+        path: String,
+        limit: Int? = nil,
+        offset: Int? = nil
+    ) async throws -> BrowseListing {
+        var query = [URLQueryItem(name: "path", value: path)]
+        if let limit {
+            query.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+        if let offset {
+            query.append(URLQueryItem(name: "offset", value: String(offset)))
+        }
+        return try await send(
+            try request("GET", path: "api/v1/browse", query: query),
+            as: BrowseListing.self
         )
-        return try await send(request, as: DirectoryListing.self)
     }
 
     public func sources() async throws -> [MediaSource] {
@@ -105,70 +172,93 @@ public struct OpenVideoAPIClient: Sendable {
     public func browseSource(
         sourceID: String,
         limit: Int? = nil,
-        cursor: String? = nil
-    ) async throws -> SourceDirectoryListing {
+        offset: Int? = nil
+    ) async throws -> BrowseListing {
         try await browseIdentifiers(
             path: "api/v1/sources/\(pathEscape(sourceID))/browse",
             limit: limit,
-            cursor: cursor
+            offset: offset
         )
     }
 
     public func browseDirectory(
         directoryID: String,
         limit: Int? = nil,
-        cursor: String? = nil
-    ) async throws -> SourceDirectoryListing {
+        offset: Int? = nil
+    ) async throws -> BrowseListing {
         try await browseIdentifiers(
             path: "api/v1/browse/\(pathEscape(directoryID))",
             limit: limit,
-            cursor: cursor
+            offset: offset
         )
     }
 
     private func browseIdentifiers(
         path: String,
         limit: Int?,
-        cursor: String?
-    ) async throws -> SourceDirectoryListing {
+        offset: Int?
+    ) async throws -> BrowseListing {
         var query: [URLQueryItem] = []
         if let limit {
             query.append(URLQueryItem(name: "limit", value: String(limit)))
         }
-        if let cursor, !cursor.isEmpty {
-            query.append(URLQueryItem(name: "cursor", value: cursor))
+        if let offset {
+            query.append(URLQueryItem(name: "offset", value: String(offset)))
         }
         return try await send(
             try request("GET", path: path, query: query),
-            as: SourceDirectoryListing.self
+            as: BrowseListing.self
         )
     }
 
-    public func createPlaybackSession(mediaID: String, quality: String? = nil) async throws -> PlaybackSession {
-        var query: [URLQueryItem] = []
-        if let quality {
-            query.append(URLQueryItem(name: "quality", value: quality))
-        }
+    public func createPlaybackSession(
+        mediaID: String,
+        quality: String? = nil,
+        startSeconds: Double = 0
+    ) async throws -> PlaybackSession {
         let body = try makeEncoder().encode(
             PlaybackSessionRequest(
                 mediaId: mediaID,
-                clientCapabilities: .appleNative
+                clientCapabilities: .appleNative,
+                quality: quality,
+                startSeconds: startSeconds
             )
         )
-        var request = try request("POST", path: "api/v1/playback/session", query: query, body: body)
+        var request = try request("POST", path: "api/v1/playback/session", body: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let response = try await send(request, as: PlaybackSessionResponse.self)
-        guard let url = response.streamUrl ?? response.playlistUrl ?? response.url else {
-            throw APIError.decodingFailed("Playback response did not include a stream URL.")
+        let response = try await send(request, as: PlaybackResponseEnvelope.self)
+
+        let url: URL
+        switch response.mode {
+        case .direct:
+            guard let streamURL = response.streamURL else {
+                throw APIError.decodingFailed("Direct playback response did not include a stream URL.")
+            }
+            url = streamURL
+        case .hls:
+            guard let playlistURL = response.playlistURL else {
+                throw APIError.decodingFailed("HLS playback response did not include a playlist URL.")
+            }
+            url = playlistURL
         }
+
+        let subtitles = (response.subtitleTracks ?? []).map { track in
+            var resolved = track
+            resolved.url = absoluteURL(from: track.url)
+            return resolved
+        }
+
         return PlaybackSession(
             mediaID: mediaID,
             mode: response.mode,
             url: absoluteURL(from: url),
-            sessionID: response.sessionId,
+            sessionID: response.sessionID,
             videoEncoder: response.videoEncoder,
-            subtitles: response.subtitleTracks ?? response.subtitles ?? [],
-            resumePositionSeconds: response.resumePositionSeconds,
+            remux: response.remux ?? false,
+            audioOnly: response.audioOnly ?? false,
+            startSeconds: response.startSeconds ?? 0,
+            subtitles: subtitles,
+            resumePositionSeconds: response.resumePositionSeconds ?? 0,
             durationSeconds: response.durationSeconds
         )
     }
@@ -181,20 +271,32 @@ public struct OpenVideoAPIClient: Sendable {
         _ = try await sendWithoutContent(request)
     }
 
-    public func updateHistory(mediaID: String, position: Double, duration: Double) async throws {
+    @discardableResult
+    public func updateHistory(
+        mediaID: String,
+        position: Double,
+        duration: Double
+    ) async throws -> PlaybackProgressResponse {
         let body = try makeEncoder().encode(
             HistoryUpdate(positionSeconds: position, durationSeconds: duration)
         )
         let path = "api/v1/history/\(pathEscape(mediaID))"
         var request = try request("PUT", path: path, body: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        _ = try await sendWithoutContent(request)
+        return try await send(request, as: PlaybackProgressResponse.self)
     }
 
-    public func history() async throws -> [HistoryEntry] {
+    public func history(limit: Int? = nil, offset: Int? = nil) async throws -> [HistoryEntry] {
+        var query: [URLQueryItem] = []
+        if let limit {
+            query.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+        if let offset {
+            query.append(URLQueryItem(name: "offset", value: String(offset)))
+        }
         let response = try await send(
-            try request("GET", path: "api/v1/history"),
-            as: HistoryResponse.self
+            try request("GET", path: "api/v1/history", query: query),
+            as: HistoryListing.self
         )
         return response.items
     }
@@ -247,10 +349,15 @@ public struct OpenVideoAPIClient: Sendable {
     /// status rather than assuming a new conversion was started.
     public func createDownloadJob(
         mediaID: String,
-        quality: DownloadQuality? = nil
+        quality: DownloadQuality? = nil,
+        clientCapabilities: ClientPlaybackCapabilities? = .appleNative
     ) async throws -> DownloadJob {
         let body = try makeEncoder().encode(
-            CreateDownloadJobRequest(mediaID: mediaID, quality: quality?.serverValue)
+            CreateDownloadJobRequest(
+                mediaID: mediaID,
+                quality: quality?.serverValue,
+                clientCapabilities: clientCapabilities
+            )
         )
         var request = try request("POST", path: "api/v1/downloads", body: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -265,16 +372,22 @@ public struct OpenVideoAPIClient: Sendable {
         return try decodeDownloadJob(data)
     }
 
-    public func downloadJobs() async throws -> [DownloadJob] {
-        let (data, _) = try await performRaw(
-            try request("GET", path: "api/v1/downloads")
-        )
-        let decoder = JSONDecoder()
-        if let jobs = try? decoder.decode([DownloadJobDTO].self, from: data) {
-            return jobs.map { $0.model() }
+    public func downloadJobs(limit: Int? = nil, offset: Int? = nil) async throws -> [DownloadJob] {
+        var query: [URLQueryItem] = []
+        if let limit {
+            query.append(URLQueryItem(name: "limit", value: String(limit)))
         }
+        if let offset {
+            query.append(URLQueryItem(name: "offset", value: String(offset)))
+        }
+        let (data, _) = try await performRaw(
+            try request("GET", path: "api/v1/downloads", query: query)
+        )
         do {
-            return try decoder.decode(DownloadJobListEnvelope.self, from: data).jobs.map { $0.model() }
+            return try makeDecoder()
+                .decode(DownloadListing.self, from: data)
+                .items
+                .map { $0.model() }
         } catch {
             throw APIError.decodingFailed(String(describing: error))
         }
@@ -300,7 +413,7 @@ public struct OpenVideoAPIClient: Sendable {
 
     private func decodeDownloadJob(_ data: Data) throws -> DownloadJob {
         do {
-            return try JSONDecoder().decode(DownloadJobDTO.self, from: data).model()
+            return try makeDecoder().decode(DownloadJobResponse.self, from: data).model()
         } catch {
             throw APIError.decodingFailed(String(describing: error))
         }
@@ -321,11 +434,11 @@ public struct OpenVideoAPIClient: Sendable {
             if http.statusCode == 401 {
                 onUnauthorized?()
             }
-            let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
+            let envelope = try? makeDecoder().decode(APIErrorResponse.self, from: data)
             throw DownloadJobError(
                 status: http.statusCode,
-                code: envelope?.machineCode,
-                message: envelope?.userMessage,
+                code: envelope?.error.code,
+                message: envelope?.error.message,
                 retryAfter: retryAfter(from: http)
             )
         }
@@ -360,7 +473,23 @@ public struct OpenVideoAPIClient: Sendable {
     private func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let string = try container.decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            if let date = formatter.date(from: string) {
+                return date
+            }
+            formatter.formatOptions.insert(.withFractionalSeconds)
+            if let date = formatter.date(from: string) {
+                return date
+            }
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Invalid ISO-8601 date '\(string)'."
+            )
+        }
         return decoder
     }
 
@@ -430,8 +559,13 @@ public struct OpenVideoAPIClient: Sendable {
             if http.statusCode == 401 {
                 onUnauthorized?()
             }
-            let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: data)
-            throw APIError.http(status: http.statusCode, message: envelope?.displayMessage)
+            let envelope = try? makeDecoder().decode(APIErrorResponse.self, from: data)
+            throw APIError.http(
+                status: http.statusCode,
+                code: envelope?.error.code,
+                message: envelope?.error.message,
+                details: envelope?.error.details
+            )
         }
         return (data, http)
     }
