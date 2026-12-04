@@ -20,6 +20,7 @@ This repository contains the native iOS and iPadOS client for **OpenVideo**, an 
    - Treat every clear, delete, or reset action as server-wide or shared-scope unless the server API proves otherwise. Do not narrow or otherwise change the meaning of a destructive action in the client without explicit approval.
    - Treat a workaround that changes user-visible scope or behavior as a product decision: ask first; do not implement it and explain afterward.
    - If the server repository or API contract cannot be inspected, report that limitation instead of guessing at scope or inventing an endpoint.
+8. **Canonical API Contract:** `contracts/openapi.yaml` is the authoritative wire contract, owned by the server. Do not invent endpoints, fields, enum cases, or status codes. Read `contracts/CHANGELOG.md` for breaking changes, keep `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and keep `contracts/gap-report.md` as the endpoint/schema audit. The projects are pre-1.0: replace outdated client shapes in place with no compatibility shims or dual-decoding paths.
 
 ---
 
@@ -75,6 +76,14 @@ openvideo-ios/
 ├── OpenVideo.xcodeproj          # Thin shell project (App target, Info.plist, Entitlements)
 ├── AGENTS.md                    # This instruction file
 ├── README.md                    # Architecture and product summary
+├── ROADMAP.md                   # Release roadmap and compatibility inputs
+├── contracts/                   # Server-owned API contract and client audit
+│   ├── openapi.yaml             # Canonical wire contract (source of truth)
+│   ├── CHANGELOG.md             # Contract versions and breaking changes
+│   ├── README.md                # Contract workflow and rules
+│   ├── gap-report.md            # Endpoint/schema implementation audit
+│   ├── implementation-status.md # Implemented contract version and file map
+│   └── deviations.md            # Open spec ambiguities and server requests
 ├── OpenVideo/                   # App Shell Source
 │   ├── App/
 │   │   ├── OpenVideoApp.swift   # @main entry point; boots OpenVideoKit
@@ -114,7 +123,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Present video playback in a full-screen cover (audio remains a sheet). All four orientations are declared in `Info.plist`; do not lock the app to landscape. Let portrait videos play vertically and landscape videos fill the screen as the device rotates.
 - Subtitle overlays (WebVTT) must be pinned relative to the letterboxed video display rect, not floating outside the visible frame.
 - The player’s captions control must toggle subtitles on/off during a session: tapping turns them off when visible, or restores the last selected track (falling back to the first advertised track) when turning them on. Long-pressing reveals the per-track list. Keep caption state off and surface an on-screen message when a track fails to load.
-- Decode subtitle tracks from the playback session’s `subtitle_tracks` array (falling back to the legacy `subtitles` key). Use each track’s advertised `url` verbatim so sidecar tracks (`/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`) and embedded tracks both work; resolve relative URLs against the server base URL. Do not rebuild sidecar URLs from stream indices.
+- Decode subtitle tracks from the playback session’s required `subtitle_tracks` array. Use each track’s advertised `url` verbatim so sidecar tracks (`/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`) and embedded tracks both work; resolve relative URLs against the server base URL. Do not rebuild sidecar URLs from stream indices, and do not add fallback keys the contract does not define.
 - Hide the captions control entirely when the playback session reports no subtitle tracks.
 - Do not expose an audio-track picker: the server does not support audio track selection, so AVPlayer’s exposed audible options must not be surfaced in the player UI.
 
@@ -193,6 +202,15 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - User address changes in Settings must not require re-pairing. Adding, editing, selecting, or removing an address persists the bookmark and reconnects only when the active address changes.
 - Treat HTTP 404 from authenticated `GET /api/v1/server/endpoints` as “no advertised endpoints,” not an error. Other failures fall back to Bonjour, manual, or the last known candidate; do not invent a local workaround.
 
+### 4.8 API Contract & Wire Compatibility
+
+- `contracts/openapi.yaml` is the sole authority for endpoints, parameters, request and response shapes, enum wire values, date formats, and status codes. `contracts/CHANGELOG.md` identifies breaking changes. The implemented version is recorded in `contracts/implementation-status.md` (currently **v11.0.2**).
+- On every contract update: read the changelog, re-audit every operation and component schema into `contracts/gap-report.md`, implement all `PARTIAL`, `DIVERGENT`, and `MISSING` items, then update `implementation-status.md` with `IMPLEMENTED` rows and file:line references. Record unresolved spec defects in `contracts/deviations.md`; do not guess or silently work around them.
+- Match JSON keys exactly. The spec uses snake_case keys; the client decodes with `.convertFromSnakeCase` and declares custom `CodingKeys` using the converted camel-case names (for example `sourceId`, `fileUrl`, `mediaId`). Verify the decoder strategy does not mangle any key.
+- Preserve required versus optional versus nullable exactly. Decode unknown values only when the contract marks an enum or string open; closed enums fail decoding. Accept ISO-8601 timestamps with or without fractional seconds where the contract uses timestamps. Model error responses with the typed `APIError` envelope and preserve status semantics such as 401, 403, 404, 409, 410, 415, 416, 422, 429, and 503.
+- Tests must assert the exact wire format with fixture JSON: field names, nullability, required-key omissions, enum raw values, timestamps, and error envelopes. Update fixtures in the same change as the model.
+- Both projects are pre-1.0. Replace outdated shapes in place. Do not add compatibility shims, deprecated aliases, fallback keys, or dual-decoding paths.
+
 ## 5. Testing Requirements for Agents
 
 1. Fast Headless Tests:
@@ -203,6 +221,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
      - Under 30 seconds -> resume position = 0
      - 30s to 90% duration -> resume offered
      - 90%+ duration -> marked completed
+   - Contract conformance tests must use `contracts/openapi.yaml` as the source of truth and assert exact wire keys, required-key failures, nullable values, enum values, timestamps, and error envelopes. A spec change is not complete until its fixtures and `contracts/implementation-status.md` are updated.
 2. iOS Compilation:
    - UIKit-only UI is excluded from macOS `swift test`; before completing UI or player features, build the app or compile the package for the iOS Simulator.
    - The Xcode scheme currently has no app/UI test target, so package tests are the automated test suite.

@@ -38,6 +38,8 @@ This repository is the iOS and iPadOS client. In scope:
 - Handling of pairing tokens, server credentials, and saved connection data.
 - Trust decisions during Bonjour discovery, connection address selection, and
   server identity verification.
+- API contract conformance for credential-bearing requests and media access,
+  including trust in only contract-defined endpoints and server identities.
 - Local file handling for downloads and converted artifacts.
 - Playback URL construction and authenticated media requests.
 - StoreKit transaction verification.
@@ -46,6 +48,8 @@ Out of scope:
 
 - Vulnerabilities in OpenVideo Server itself; report those to the server
   project.
+- API contract ambiguities or server conformance defects; record them in
+  `contracts/deviations.md` and report them to the server project.
 - Vulnerabilities in iOS, AVFoundation, or other Apple frameworks; report those
   to Apple.
 - Issues that require a jailbroken device or an attacker who already controls
@@ -59,6 +63,12 @@ HTTPS to HTTP. A malicious or compromised server can serve arbitrary media; the
 client does not sandbox server-provided content beyond normal AVFoundation and
 URLSession behavior. Treat servers you do not control with the same caution you
 would apply to any remote media source.
+
+The canonical API boundary is `contracts/openapi.yaml`. The client sends
+credentials only to addresses derived from Bonjour, the user-entered address,
+or the authenticated server-advertised endpoint list. A contract deviation or
+server conformance defect does not justify sending credentials to an
+undocumented endpoint or trusting an unverified server identity.
 
 ## Dependency Security
 

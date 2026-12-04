@@ -10,10 +10,10 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 - **File-Browser Paradigm:** Browse media files cleanly by folder hierarchy instead of waiting for heavy library scrapes or catalog synchronizations.
 - **Universal Player:** Seamlessly play portrait (9:16 mobile videos), landscape (16:9 films/TV), square (1:1), and arbitrary aspect ratios with proper letterboxing/pillarboxing.
 - **Full-Screen Image Viewer:** Open images in a native full-screen cover with pinch-to-zoom, paging between images in the folder, and save-to-Photos.
-- **Native AVPlayer Controls:** Utilize Apple’s AVFoundation framework for butter-smooth scrubbing, AirPlay 2, Picture-in-Picture (PiP), and native WebVTT subtitle support. Tap the captions button to turn subtitles on or off mid-playback; long-press it to pick a specific track. When a video has no tracks, the control stays visible and explains why.
+- **Native AVPlayer Controls:** Utilize Apple’s AVFoundation framework for butter-smooth scrubbing, AirPlay 2, Picture-in-Picture (PiP), and native WebVTT subtitle support. Tap the captions button to turn subtitles on or off mid-playback; long-press it to pick a specific track. When a video has no tracks, the captions control is hidden.
 - **Audio & Offline Support:** Stream music/audio files with background audio playback and Lock Screen controls; download original media files when AVFoundation supports them, or ask a capable server to convert unsupported containers for offline playback.
 - **Progress at a Glance:** Browse marks videos that have never been played and shows a thumbnail progress bar for partially watched videos, so a separate History tab is unnecessary.
-- **Zero Paywalls:** All streaming and utility features are free with no feature gating. Includes optional "Buy Me a Coffee" tips via StoreKit 2. The source code is licensed under Apache-2.0; see [License and Contributing](#10-license-and-contributing).
+- **Zero Paywalls:** All streaming and utility features are free with no feature gating. Includes optional "Buy Me a Coffee" tips via StoreKit 2. The source code is licensed under Apache-2.0; see [License and Contributing](#11-license-and-contributing).
 
 ---
 
@@ -24,6 +24,7 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 | **Language & UI** | Swift 6 / SwiftUI | Declarative, modern, optimized for iOS 17+ and iPadOS |
 | **Media Playback** | `AVFoundation` (`AVPlayer`, `AVPlayerLayer`) | Hardware decoding, low battery usage, AirPlay, PiP |
 | **Networking** | `URLSession` + `async`/`await` | Native asynchronous REST operations and byte transfers |
+| **API Contract** | `contracts/openapi.yaml` | Server-owned OpenAPI contract; the client implements it and never redefines it |
 | **Local Discovery** | `Network.framework` (`NWBrowser`) | Native, robust Bonjour/mDNS service discovery |
 | **Offline Storage** | `URLSessionConfiguration.background` + Application Support files | Background downloads and server-converted artifacts resilient to app suspension |
 | **Local State** | `GRDB.swift` (SQLite `DatabaseQueue`) | Saved servers, watch-progress cache, offline registry, and conversion job state |
@@ -97,7 +98,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
   2. Server responds with mode (`direct` or `hls`), playback URL, a `subtitle_tracks` array (embedded and sidecar WebVTT tracks), and resume timestamp. Sidecar tracks use `/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`; embedded tracks use the probe stream index.
   3. Client binds the URL directly to `AVPlayer`.
 - **History & Progress:** There is no separate History tab. Browse reloads history after playback and on revision changes, marking videos with no history entry as "Unplayed" and drawing a thumbnail progress bar for partially watched videos. History can be cleared from Settings.
-- **Directory Pagination:** Source and opaque-directory listings use the server's `cursor` pages, append the next page as the browser reaches the end, and drop duplicate media IDs. The legacy path listing and the root source list return complete responses, so they are not paginated.
+- **Directory Pagination:** Browse endpoints return offset-based pages (`offset`, `limit`, and `has_more`). The client appends the next page as the browser reaches the end and drops duplicate media IDs. The virtual root is built from the complete source list, which is not paginated.
 - **Image handling:** Thumbnails and full-screen images are decoded and downsampled off the main thread. The thumbnail cache keeps up to 32 MB in memory and 256 MB on disk, pruning the oldest files, and the shared HTTP cache uses the same 32 MB / 256 MB limits.
 
 ---
@@ -159,11 +160,23 @@ TabView
 - **Identity before token:** Before sending the saved pairing token to any address, the client probes the server's unauthenticated server-info payload and compares its stable `serverId`. A mismatch rejects that candidate. A `401` from the paired API marks the server as needing re-pairing; the client never silently downgrades HTTPS to HTTP.
 - **Refresh without polling:** When the app becomes active, the network path changes, or a connection attempt fails, the client re-resolves the saved Bonjour service and merges any new LAN addresses whose `serverId` matches. It does not run arbitrary periodic background polling; iOS does not guarantee it.
 - **Settings management:** Connection Addresses lets the user select, add, edit, or remove a saved address without re-pairing. Changing the active address reconnects through the normal identity-checked flow, so the existing pairing token remains valid.
-- **Server contract (v1.0):** Bonjour TXT advertises only `server_id`, `version`, and `requires_auth`; endpoint URLs must never be exposed on an unauthenticated route. After pairing, the client refreshes candidates from authenticated `GET /api/v1/server/endpoints`, which returns `{"server_id":"...","endpoints":[{"url":"...","kind":"external|bonjour|lan","label":"..."}]}`. The client verifies `server_id` before sending any bearer token and tries the returned URLs in order. HTTP 404 means “no advertised endpoints,” not an error; other failures fall back to the Bonjour host/port, manual address, or last known candidate.
+- **Server endpoint contract:** The full wire contract is [`contracts/openapi.yaml`](contracts/openapi.yaml) (currently v11.0.2), with implementation status in [`contracts/implementation-status.md`](contracts/implementation-status.md). Bonjour TXT advertises only `server_id`, `version`, and `requires_auth`; endpoint URLs must never be exposed on an unauthenticated route. After pairing, the client refreshes candidates from authenticated `GET /api/v1/server/endpoints`, which returns `{"server_id":"...","endpoints":[{"url":"...","kind":"external|bonjour|lan","label":"..."}]}`. The client verifies `server_id` before sending any bearer token and tries the returned URLs in order. HTTP 404 means “no advertised endpoints,” not an error; other failures fall back to the Bonjour host/port, manual address, or last known candidate.
 
 ---
 
-## 10. License and Contributing
+## 10. API Contract
+
+The server owns the canonical wire contract at [`contracts/openapi.yaml`](contracts/openapi.yaml). The iOS client implements that contract; it does not define or extend the API locally. The currently implemented version is **v11.0.2**.
+
+- [`contracts/CHANGELOG.md`](contracts/CHANGELOG.md) lists contract versions and breaking changes.
+- [`contracts/gap-report.md`](contracts/gap-report.md) maps every operation, schema, enum, shared parameter, and error response to the Swift code.
+- [`contracts/implementation-status.md`](contracts/implementation-status.md) records the implemented version with file:line references.
+- [`contracts/deviations.md`](contracts/deviations.md) records unresolved spec ambiguities and proposed server changes.
+- [`contracts/README.md`](contracts/README.md) defines the contract workflow and rules.
+
+When `contracts/openapi.yaml` changes, read the changelog, re-run the gap audit, implement all client-side gaps in dependency order, update the status documents, and run the test suite. The projects are pre-1.0, so outdated shapes are replaced in place. Do not add compatibility shims, deprecated aliases, fallback keys, or dual-decoding paths. Unknown enum values decode only where the contract explicitly keeps the enum open; error responses use the typed `APIError` envelope and preserve HTTP status semantics.
+
+## 11. License and Contributing
 
 - **License:** The source is licensed under the [Apache License 2.0](LICENSE). The [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) list attribution, including GRDB.swift (MIT).
 - **Trademarks:** The Apache-2.0 license covers the code, not the OpenVideo name, logo, or app icon. See [TRADEMARK.md](TRADEMARK.md).

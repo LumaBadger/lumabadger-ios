@@ -72,9 +72,30 @@ xcodebuild -project OpenVideo.xcodeproj -scheme OpenVideo \
 - Run the tests above; they must pass.
 - Keep the change focused and match the surrounding code style.
 - Update documentation when behavior, API contracts, or setup steps change.
-  `README.md`, `AGENTS.md`, and `ROADMAP.md` are the primary documents.
+  `README.md`, `AGENTS.md`, `ROADMAP.md`, and `contracts/README.md` are the
+  primary documents. Contract work must also update
+  `contracts/implementation-status.md`, `contracts/gap-report.md`, and
+  `contracts/deviations.md` when applicable.
 - Use a short-lived branch named `feat/*`, `fix/*`, or `chore/*` and target
-  `main`.
+  `master`.
+
+## API Contract Changes
+
+`contracts/openapi.yaml` is owned by the server and is the source of truth for
+the client/server wire format. Do not hand-edit it to invent or change server
+behavior; update the server contract first and copy it into this repository.
+
+When the contract changes:
+
+- Read `contracts/CHANGELOG.md`, especially breaking entries.
+- Re-audit every operation and schema in `contracts/gap-report.md`.
+- Implement all `PARTIAL`, `DIVERGENT`, and `MISSING` items; replace outdated
+  shapes in place without compatibility shims or dual-decoding paths.
+- Update `contracts/implementation-status.md` with the implemented version and
+  file:line references.
+- Record unresolved spec problems in `contracts/deviations.md` and do not add
+  a local workaround.
+- Update or add wire-format tests and run the full package suite.
 
 ## Commit Messages
 
