@@ -165,7 +165,7 @@ public struct SettingsTabView: View {
                 Section("About") {
                     LabeledContent("App", value: OpenVideoUIInfo.appName)
                     LabeledContent("Version", value: OpenVideoUIInfo.versionDisplay)
-                    LabeledContent("License", value: "Open Source")
+                    LabeledContent("License", value: "Apache 2.0")
                 }
             }
             .navigationTitle("Settings")
