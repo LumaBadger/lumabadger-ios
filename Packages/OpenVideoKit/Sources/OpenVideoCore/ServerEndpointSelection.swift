@@ -26,11 +26,15 @@ public struct ServerEndpointSelectionContext: Hashable, Sendable {
 /// preferred, then addresses that suit the current network, while addresses
 /// that failed recently move to the back.
 public enum ServerEndpointSelection {
+    /// Orders saved addresses for a connection attempt. `preferring` places an
+    /// explicitly chosen endpoint first; the remaining candidates keep the
+    /// normal order and are only used if the preferred address fails.
     public static func ordered(
         _ endpoints: [ServerEndpoint],
-        context: ServerEndpointSelectionContext
+        context: ServerEndpointSelectionContext,
+        preferring preferredEndpointID: UUID? = nil
     ) -> [ServerEndpoint] {
-        endpoints.enumerated()
+        var ordered = endpoints.enumerated()
             .sorted { lhs, rhs in
                 let left = rank(lhs.element, context: context)
                 let right = rank(rhs.element, context: context)
@@ -40,6 +44,12 @@ public enum ServerEndpointSelection {
                 return lhs.offset < rhs.offset
             }
             .map(\.element)
+
+        if let preferredEndpointID,
+           let index = ordered.firstIndex(where: { $0.id == preferredEndpointID }) {
+            ordered.insert(ordered.remove(at: index), at: 0)
+        }
+        return ordered
     }
 
     private static func rank(

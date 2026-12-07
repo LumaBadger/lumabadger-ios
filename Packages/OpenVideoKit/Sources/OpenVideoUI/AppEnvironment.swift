@@ -300,7 +300,10 @@ public final class AppEnvironment {
         _ endpointID: UUID,
         for bookmarkID: UUID
     ) async -> Bool {
-        await mutateConnectionAddresses(for: bookmarkID) { bookmark in
+        await mutateConnectionAddresses(
+            for: bookmarkID,
+            preferredEndpointID: endpointID
+        ) { bookmark in
             bookmark.setActiveEndpoint(id: endpointID)
         }
     }
@@ -316,6 +319,7 @@ public final class AppEnvironment {
 
     private func mutateConnectionAddresses(
         for bookmarkID: UUID,
+        preferredEndpointID: UUID? = nil,
         _ mutate: (inout ServerBookmark) -> Bool
     ) async -> Bool {
         guard let repository,
@@ -339,7 +343,11 @@ public final class AppEnvironment {
 
         if isConnected {
             if previousURL != saved.baseURL {
-                await connect(to: saved, silently: true)
+                await connect(
+                    to: saved,
+                    silently: true,
+                    preferredEndpointID: preferredEndpointID
+                )
             } else {
                 connectionState = .connected(saved)
             }
@@ -375,10 +383,17 @@ public final class AppEnvironment {
 
     // MARK: - Connection
 
-    public func connect(to bookmark: ServerBookmark, silently: Bool = false) async {
+    public func connect(
+        to bookmark: ServerBookmark,
+        silently: Bool = false,
+        preferredEndpointID: UUID? = nil
+    ) async {
         if let connectionTask, connectionTaskID == bookmark.id {
-            await connectionTask.value
-            return
+            if preferredEndpointID == nil {
+                await connectionTask.value
+                return
+            }
+            connectionTask.cancel()
         }
 
         connectionTask?.cancel()
@@ -390,7 +405,8 @@ public final class AppEnvironment {
             await self.performConnect(
                 to: bookmark,
                 silently: silently,
-                generation: generation
+                generation: generation,
+                preferredEndpointID: preferredEndpointID
             )
         }
         connectionTask = task
@@ -404,7 +420,8 @@ public final class AppEnvironment {
     private func performConnect(
         to bookmark: ServerBookmark,
         silently: Bool,
-        generation: Int
+        generation: Int,
+        preferredEndpointID: UUID?
     ) async {
         var bookmark = bookmark
         guard generation == connectionGeneration, !Task.isCancelled else { return }
@@ -430,7 +447,8 @@ public final class AppEnvironment {
             guard generation == connectionGeneration, !Task.isCancelled else { return }
             let ordered = ServerEndpointSelection.ordered(
                 bookmark.endpoints,
-                context: selectionContext(for: bookmark)
+                context: selectionContext(for: bookmark),
+                preferring: preferredEndpointID
             )
             let identityUnknown = bookmark.serverID == nil && token != nil
             let pending = ordered.filter {

@@ -294,4 +294,22 @@ final class ServerEndpointSelectionTests: XCTestCase {
         )
         XCTAssertEqual(ordered.map(\.url), [bonjour.url, lan.url, secondLAN.url])
     }
+
+    func testExplicitPreferenceIsTriedFirst() {
+        let ordered = ServerEndpointSelection.ordered(
+            [bonjour, lan, external, manual],
+            context: .localNetwork,
+            preferring: external.id
+        )
+        XCTAssertEqual(ordered.map(\.kind), [.external, .bonjour, .lan, .manual])
+    }
+
+    func testUnknownPreferenceLeavesOrderUnchanged() {
+        let ordered = ServerEndpointSelection.ordered(
+            [bonjour, lan, external],
+            context: .localNetwork,
+            preferring: UUID()
+        )
+        XCTAssertEqual(ordered.map(\.kind), [.bonjour, .lan, .external])
+    }
 }
