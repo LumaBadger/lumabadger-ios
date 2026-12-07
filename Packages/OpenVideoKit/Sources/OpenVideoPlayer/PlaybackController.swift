@@ -64,6 +64,7 @@ public final class PlaybackController {
     private var notificationObservers: [NSObjectProtocol] = []
     private var stallTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
+    private var isReusingSession = false
 
     public init(
         mediaID: String,
@@ -179,15 +180,44 @@ public final class PlaybackController {
         observe(item)
     }
 
-    /// Recreates the player item after a fatal item error, keeping the current
-    /// position so a transient network failure does not restart the video.
+    /// Reattaches to the live session when possible so a retry resumes at the
+    /// last position without restarting the server-side transcode. Falls back
+    /// to a fresh session when the existing playlist is gone.
     public func retry() async {
         guard case .failed = status else { return }
         let resume = currentTime
+        if let session {
+            isReusingSession = true
+            teardownItem()
+            stallTask?.cancel()
+            stallTask = nil
+            status = .idle
+            hasEnded = false
+            isBuffering = false
+            suggestedStart = nil
+            let item = AVPlayerItem(asset: makeAsset(for: session.url))
+            player.replaceCurrentItem(with: item)
+            observe(item)
+            status = .ready
+            start(from: resume)
+            return
+        }
+        await rebuildSession(resumingAt: resume)
+    }
+
+    private func rebuildSession(resumingAt resume: Double) async {
+        isReusingSession = false
+        let previousSession = session
         teardownItem()
+        session = nil
         status = .idle
         hasEnded = false
         isBuffering = false
+        if let sessionID = previousSession?.sessionID, let api = client {
+            Task {
+                try? await api.endPlaybackSession(sessionID: sessionID)
+            }
+        }
         await prepare()
         if status == .ready, resume > 0 {
             start(from: resume)
@@ -388,6 +418,7 @@ public final class PlaybackController {
             stallTask?.cancel()
             stallTask = nil
             isBuffering = false
+            isReusingSession = false
         }
 
         if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0 {
@@ -442,7 +473,7 @@ public final class PlaybackController {
                     ?? "The media could not be played. Check the server and try again."
                 Task { @MainActor [weak self] in
                     guard let self, self.itemGeneration == generation else { return }
-                    self.fail(message)
+                    self.handleFatalItemError(message)
                 }
             }
         )
@@ -470,7 +501,7 @@ public final class PlaybackController {
                     .localizedDescription ?? "Playback stopped unexpectedly. Try again."
                 Task { @MainActor [weak self] in
                     guard let self, self.itemGeneration == generation else { return }
-                    self.fail(message)
+                    self.handleFatalItemError(message)
                 }
             }
         )
@@ -505,6 +536,7 @@ public final class PlaybackController {
 
     private func fail(_ message: String) {
         guard status == .ready || status == .loading else { return }
+        isReusingSession = false
         stopTicker()
         stallTask?.cancel()
         stallTask = nil
@@ -515,6 +547,21 @@ public final class PlaybackController {
         status = .failed(message)
         sendHeartbeat()
         nowPlaying.update(position: currentTime, duration: duration, isPlaying: false)
+    }
+
+    /// Handles a fatal item error. A reused session that the server has since
+    /// cleaned up fails like any other item, so recover by rebuilding at the
+    /// last position instead of showing the error overlay again.
+    private func handleFatalItemError(_ message: String) {
+        guard isReusingSession else {
+            fail(message)
+            return
+        }
+        let resume = currentTime
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.rebuildSession(resumingAt: resume)
+        }
     }
 
     private func handleStall() {
@@ -529,7 +576,7 @@ public final class PlaybackController {
                   !self.hasEnded else {
                 return
             }
-            self.fail("Playback stalled. Check your connection and try again.")
+            self.handleFatalItemError("Playback stalled. Check your connection and try again.")
         }
     }
 
