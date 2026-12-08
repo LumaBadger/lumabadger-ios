@@ -61,6 +61,10 @@ let package = Package(
         .testTarget(
             name: "OpenVideoPlayerTests",
             dependencies: ["OpenVideoPlayer", "OpenVideoCore", "OpenVideoNetwork"]
+        ),
+        .testTarget(
+            name: "OpenVideoUITests",
+            dependencies: ["OpenVideoUI"]
         )
     ]
 )

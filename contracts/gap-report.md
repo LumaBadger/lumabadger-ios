@@ -109,7 +109,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `PinResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:197` | `pin`, `expires_at`, `expires_in`. |
 | `PlaybackProgressResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:77` | Required media/progress fields. |
 | `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:225` | Position and duration encoded with snake-case conversion. |
-| `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` | Required `media_id`, `client_capabilities`, `start_seconds`; optional `quality`. |
+| `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` | Required `media_id`, `start_seconds`; optional `quality` and `client_capabilities`. Capabilities are omitted when a streaming quality is selected so the server selects HLS; `low`, `medium`, and `high` map to 480p, 720p, and 1080p. |
 | `PlaybackSubtitleTrack` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:8` | Required nullable language/label/codec; required `id`, closed `kind`, `url`; unknown `kind` cannot occur under the closed spec enum. |
 | `ServerEndpoint` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:28` | Wire DTO at `ServerDTOs.swift:132`; URL, kind, and required label decoded. |
 | `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:150` | Required `server_id`, `endpoints`. |

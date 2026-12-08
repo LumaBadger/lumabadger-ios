@@ -637,6 +637,40 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.durationSeconds, 1800)
     }
 
+    func testPlaybackSessionWithQualityRequestsHLSWithoutCapabilities() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/session")
+            let body = try XCTUnwrap(self.bodyData(from: request))
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(object["media_id"] as? String, "v1")
+            XCTAssertEqual(object["quality"] as? String, "high")
+            XCTAssertNil(object["client_capabilities"])
+            return self.response(
+                for: request,
+                status: 201,
+                json: """
+                {
+                  "mode": "hls",
+                  "session_id": "q1",
+                  "playlist_url": "/api/v1/playback/q1/master.m3u8",
+                  "video_encoder": "libx264",
+                  "remux": false,
+                  "audio_only": false,
+                  "start_seconds": 0,
+                  "duration_seconds": 1800.0,
+                  "resume_position_seconds": 0,
+                  "subtitle_tracks": []
+                }
+                """
+            )
+        }
+
+        let session = try await makeClient().createPlaybackSession(mediaID: "v1", quality: "high")
+        XCTAssertEqual(session.mode, .hls)
+        XCTAssertEqual(session.sessionID, "q1")
+    }
+
     func testPlaybackSessionDecodesEmbeddedAndSidecarTracks() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/playback/session")

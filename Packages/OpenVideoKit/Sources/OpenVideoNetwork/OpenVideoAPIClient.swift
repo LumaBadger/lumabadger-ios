@@ -61,7 +61,7 @@ private struct PlaybackResponseEnvelope: Decodable {
 
 private struct PlaybackSessionRequest: Encodable {
     var mediaId: String
-    var clientCapabilities: ClientPlaybackCapabilities
+    var clientCapabilities: ClientPlaybackCapabilities?
     var quality: String?
     var startSeconds: Double
 }
@@ -219,7 +219,7 @@ public struct OpenVideoAPIClient: Sendable {
         let body = try makeEncoder().encode(
             PlaybackSessionRequest(
                 mediaId: mediaID,
-                clientCapabilities: .appleNative,
+                clientCapabilities: quality == nil ? .appleNative : nil,
                 quality: quality,
                 startSeconds: startSeconds
             )

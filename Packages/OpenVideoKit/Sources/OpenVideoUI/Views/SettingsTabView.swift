@@ -15,7 +15,34 @@ public struct SettingsTabView: View {
     @State private var clearingHistory = false
     @State private var historyError: String?
     @State private var historyCleared = false
+    @State private var pendingQualityRawValue: String?
+    @State private var showingQualityConfirmation = false
     @State private var cache = LocalCacheViewModel()
+
+    private var qualitySelection: Binding<String> {
+        Binding(
+            get: { qualityRawValue },
+            set: { newValue in
+                if newValue == StreamingQuality.original.rawValue {
+                    qualityRawValue = newValue
+                    pendingQualityRawValue = nil
+                } else {
+                    pendingQualityRawValue = newValue
+                    showingQualityConfirmation = true
+                }
+            }
+        )
+    }
+
+    private var pendingQualityTitle: String {
+        guard
+            let pendingQualityRawValue,
+            let quality = StreamingQuality(rawValue: pendingQualityRawValue)
+        else {
+            return "Use HLS Transcoding"
+        }
+        return "Use \(quality.title)"
+    }
 
     public init() {}
 
@@ -55,7 +82,7 @@ public struct SettingsTabView: View {
 
                 Section("Playback") {
                     if app.supports(.qualitySelection) {
-                        Picker("Streaming Quality", selection: $qualityRawValue) {
+                        Picker("Streaming Quality", selection: qualitySelection) {
                             ForEach(StreamingQuality.allCases) { quality in
                                 Text(quality.title).tag(quality.rawValue)
                             }
@@ -210,6 +237,25 @@ public struct SettingsTabView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Watch progress for every item will be removed from the server. All paired devices share this history.")
+            }
+            .confirmationDialog(
+                "Use HLS Transcoding?",
+                isPresented: $showingQualityConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button(pendingQualityTitle) {
+                    if let pendingQualityRawValue {
+                        qualityRawValue = pendingQualityRawValue
+                    }
+                    pendingQualityRawValue = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingQualityRawValue = nil
+                }
+            } message: {
+                Text(
+                    "Choosing any option other than Original will cause all playback sessions to use HLS transcoding instead of direct stream."
+                )
             }
             .alert(
                 "Could Not Clear History",
