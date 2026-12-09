@@ -66,18 +66,24 @@ public struct APIErrorResponse: Codable, Hashable, Sendable {
 public enum APIError: Error, LocalizedError, Equatable, Sendable {
     case invalidBaseURL
     case invalidResponse
-    case http(status: Int, code: String?, message: String?, details: [ValidationIssue]?)
+    case http(status: Int, code: String?, message: String?, details: [ValidationIssue]?, retryAfter: TimeInterval?)
     case decodingFailed(String)
     case transport(String)
 
     public var statusCode: Int? {
-        guard case let .http(status, _, _, _) = self else { return nil }
+        guard case let .http(status, _, _, _, _) = self else { return nil }
         return status
     }
 
     public var code: String? {
-        guard case let .http(_, code, _, _) = self else { return nil }
+        guard case let .http(_, code, _, _, _) = self else { return nil }
         return code
+    }
+
+    /// The server's `Retry-After` hint, in seconds, when one was supplied.
+    public var retryAfter: TimeInterval? {
+        guard case let .http(_, _, _, _, retryAfter) = self else { return nil }
+        return retryAfter
     }
 
     public var isUnauthorized: Bool {
@@ -102,7 +108,7 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
             return "The server address is not a valid URL."
         case .invalidResponse:
             return "The server returned an unexpected response."
-        case let .http(status, _, message, _):
+        case let .http(status, _, message, _, _):
             if let message, !message.isEmpty {
                 return message
             }

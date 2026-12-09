@@ -126,6 +126,12 @@ public struct VideoPlayerView: View {
                 controls
                     .transition(.opacity)
             }
+
+            if let preparation = controller.resumePreparation {
+                resumePreparationOverlay(preparation)
+            } else if let message = controller.resumeWaitMessage {
+                resumeWaitMessageOverlay(message)
+            }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -162,7 +168,7 @@ public struct VideoPlayerView: View {
             titleVisibility: .visible
         ) {
             Button("Resume from \(MediaFormatting.duration(controller.suggestedStart))") {
-                controller.start(from: controller.suggestedStart ?? 0)
+                Task { await controller.resumePlayback() }
             }
             Button("Start Over") {
                 controller.start(from: 0)
@@ -349,6 +355,65 @@ public struct VideoPlayerView: View {
     private var subtitleBannerText: String? {
         guard let error = controller.subtitleError else { return nil }
         return "Subtitles could not be loaded. \(error)"
+    }
+
+    private func resumePreparationOverlay(
+        _ preparation: PlaybackController.ResumePreparation
+    ) -> some View {
+        VStack(spacing: 14) {
+            ProgressView(value: preparation.progress)
+                .tint(.white)
+                .frame(width: 220)
+            Text(preparation.phase == .attaching ? "Attaching to the stream…" : "Preparing your resume point…")
+                .font(.headline)
+            Text("The server is transcoding up to \(MediaFormatting.duration(preparation.targetSeconds)).")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button("Cancel") {
+                    controller.cancelResumePreparation()
+                    scheduleAutoHide()
+                }
+                .buttonStyle(.bordered)
+                Button("Start from Beginning") {
+                    controller.cancelResumePreparation()
+                    controller.start(from: 0)
+                    scheduleAutoHide()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(24)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
+        .foregroundStyle(.white)
+        .padding(32)
+    }
+
+    private func resumeWaitMessageOverlay(_ message: String) -> some View {
+        VStack(spacing: 12) {
+            Label("Couldn't Prepare Resume", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+            Text(message)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button("Retry") {
+                    Task { await controller.resumePlayback() }
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Start from Beginning") {
+                    controller.start(from: 0)
+                    scheduleAutoHide()
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(24)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
+        .foregroundStyle(.white)
+        .padding(32)
     }
 
     private func scheduleAutoHide() {

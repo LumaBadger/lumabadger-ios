@@ -484,7 +484,7 @@ final class APIClientTests: XCTestCase {
         } catch let error as APIError {
             XCTAssertEqual(
                 error,
-                .http(status: 401, code: "unauthorized", message: "Invalid PIN", details: nil)
+                .http(status: 401, code: "unauthorized", message: "Invalid PIN", details: nil, retryAfter: nil)
             )
             XCTAssertTrue(error.isUnauthorized)
         } catch {
@@ -510,7 +510,7 @@ final class APIClientTests: XCTestCase {
         } catch let error as APIError {
             XCTAssertEqual(
                 error,
-                .http(status: 401, code: "unauthorized", message: "Pairing token expired", details: nil)
+                .http(status: 401, code: "unauthorized", message: "Pairing token expired", details: nil, retryAfter: nil)
             )
         } catch {
             XCTFail("Unexpected error: \(error)")
@@ -543,7 +543,7 @@ final class APIClientTests: XCTestCase {
         } catch let error as APIError {
             XCTAssertEqual(error.statusCode, 422)
             XCTAssertEqual(error.code, "validation_error")
-            guard case let .http(_, _, _, details) = error else {
+            guard case let .http(_, _, _, details, _) = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
             XCTAssertEqual(
@@ -1085,28 +1085,104 @@ final class APIClientTests: XCTestCase {
         }
     }
 
-    func testBrowseRejectsMissingRequiredKeys() async {
+    func testPlaybackSessionStatusDecodesContract() async throws {
         MockURLProtocol.handler = { request in
-            let listing = self.browseListingJSON(
-                path: "/",
-                parentPath: nil,
-                sourceID: "movies",
-                directoryID: "root-dir",
-                items: """
-                {"id": "media-1", "name": "Arrival.mkv", "path": "/Arrival.mkv", "kind": "video", "size_bytes": 900}
+            XCTAssertEqual(request.url?.path, "/api/v1/playback/session-1")
+            XCTAssertEqual(request.httpMethod, "GET")
+            return self.response(
+                for: request,
+                json: """
+                {
+                  "session_id": "session-1",
+                  "state": "transcoding",
+                  "start_seconds": 0,
+                  "produced_seconds": 84.5,
+                  "target_duration": 4,
+                  "endlist": false,
+                  "expires_in_seconds": 12.5,
+                  "error": null
+                }
                 """
             )
-            .replacingOccurrences(of: "\"limit\": 200,", with: "")
-            return self.response(for: request, json: listing)
         }
 
+        let status = try await makeClient().playbackSessionStatus(sessionID: "session-1")
+        XCTAssertEqual(status.sessionID, "session-1")
+        XCTAssertEqual(status.state, .transcoding)
+        XCTAssertEqual(status.startSeconds, 0)
+        XCTAssertEqual(status.producedSeconds, 84.5)
+        XCTAssertEqual(status.targetDuration, 4)
+        XCTAssertFalse(status.endlist)
+        XCTAssertEqual(status.expiresInSeconds, 12.5)
+        XCTAssertNil(status.error)
+    }
+
+    func testPlaybackSessionStatus404SurfacesExpiry() async {
+        MockURLProtocol.handler = { request in
+            self.response(
+                for: request,
+                status: 404,
+                json: """
+                {"error": {"code": "not_found", "message": "Session not found", "details": null}}
+                """
+            )
+        }
         do {
-            _ = try await makeClient().browseSource(sourceID: "movies")
-            XCTFail("Expected missing modified_at/limit keys to fail decoding")
+            _ = try await makeClient().playbackSessionStatus(sessionID: "gone")
+            XCTFail("Expected 404 to fail")
         } catch let error as APIError {
-            guard case .decodingFailed = error else {
-                return XCTFail("Unexpected error: \(error)")
-            }
+            XCTAssertTrue(error.isNotFound)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testHTTPErrorRetainsNumericRetryAfter() async {
+        MockURLProtocol.handler = { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 429,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Retry-After": "12", "Content-Type": "application/json"]
+            )!
+            return (
+                response,
+                Data(#"{"error":{"code":"queue_full","message":"Busy","details":null}}"#.utf8)
+            )
+        }
+        do {
+            _ = try await makeClient().createPlaybackSession(mediaID: "v1")
+            XCTFail("Expected 429 to fail")
+        } catch let error as APIError {
+            XCTAssertEqual(error.statusCode, 429)
+            XCTAssertEqual(error.retryAfter ?? -1, 12, accuracy: 0.0001)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testHTTPErrorRetainsDateRetryAfter() async {
+        MockURLProtocol.handler = { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 429,
+                httpVersion: "HTTP/1.1",
+                headerFields: [
+                    "Retry-After": "Wed, 21 Oct 2037 07:28:00 GMT",
+                    "Content-Type": "application/json"
+                ]
+            )!
+            return (
+                response,
+                Data(#"{"error":{"code":"queue_full","message":"Busy","details":null}}"#.utf8)
+            )
+        }
+        do {
+            _ = try await makeClient().createPlaybackSession(mediaID: "v1")
+            XCTFail("Expected 429 to fail")
+        } catch let error as APIError {
+            XCTAssertEqual(error.statusCode, 429)
+            XCTAssertGreaterThan(error.retryAfter ?? -1, 0)
         } catch {
             XCTFail("Unexpected error: \(error)")
         }

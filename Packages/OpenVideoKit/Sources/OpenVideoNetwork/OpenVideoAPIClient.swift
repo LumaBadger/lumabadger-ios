@@ -271,6 +271,15 @@ public struct OpenVideoAPIClient: Sendable {
         _ = try await sendWithoutContent(request)
     }
 
+    /// Reports the server's transcode progress for an HLS playback session.
+    /// Polling this endpoint also counts as session activity.
+    public func playbackSessionStatus(sessionID: String) async throws -> PlaybackSessionStatus {
+        try await send(
+            try request("GET", path: "api/v1/playback/\(pathEscape(sessionID))"),
+            as: PlaybackSessionStatus.self
+        )
+    }
+
     /// Reads `#EXT-X-TARGETDURATION` from an HLS media playlist. Master
     /// playlists are followed through their first advertised variant.
     /// Returns nil when the playlist is unavailable or does not declare one.
@@ -623,7 +632,8 @@ public struct OpenVideoAPIClient: Sendable {
                 status: http.statusCode,
                 code: envelope?.error.code,
                 message: envelope?.error.message,
-                details: envelope?.error.details
+                details: envelope?.error.details,
+                retryAfter: retryAfter(from: http)
             )
         }
         return (data, http)

@@ -127,6 +127,9 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Hide the captions control entirely when the playback session reports no subtitle tracks.
 - Do not expose an audio-track picker: the server does not support audio track selection, so AVPlayer’s exposed audible options must not be surfaced in the player UI.
 - During HLS playback of a session that is still being produced, bound scrubbing to `AVPlayerItem.seekableTimeRanges` (the segments advertised so far), show locally buffered `loadedTimeRanges` separately, and keep the full duration visible. Never issue a seek beyond the advertised end while transcoding is active; expand the range as segments arrive and unlock the full duration when the playlist becomes complete. AVFoundation may emit an empty range snapshot while refreshing a playlist; retain the last non-empty snapshot for display until a new non-empty snapshot arrives, and do not treat an empty snapshot as deletion of active buffer.
+- HLS resume uses two strategies. Strategy A seeks immediately when the resume target is already inside the advertised seekable range. Strategy B detaches the player item, pauses, and polls `GET /api/v1/playback/{session_id}` until `produced_seconds` reaches the target or `state == completed`, then attaches and seeks. Poll cadence is `clamp(target_duration ?? 2, 1...6)` seconds, and status GETs refresh the server session idle timeout.
+- Bound strategy B with a configurable `resumeWaitDeadline`, default 600 seconds (10 minutes). On deadline expiry, leave the player paused at the start and expose Retry and Start-from-Beginning rather than marking playback failed.
+- Treat status `404` as an expired session: rebuild once at the same resume target, and on a second `404` fail with `"The playback session expired. Try again."`. `state == failed` and HTTP `502` fail without retry loops; `401` surfaces an authentication/re-pair error; transport failures use bounded exponential backoff; session-create `429` honors `Retry-After` with bounded retries; attach/readiness waits are time-bounded. Cancel, `finish()`, `pause()`, explicit seek/play, session replacement, and stale-media recovery must invalidate status polling through a generation guard.
 
 ### 4.3 Background Audio & Now Playing
 
@@ -205,7 +208,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 
 ### 4.8 API Contract & Wire Compatibility
 
-- `contracts/openapi.yaml` is the sole authority for endpoints, parameters, request and response shapes, enum wire values, date formats, and status codes. `contracts/CHANGELOG.md` identifies breaking changes. The implemented version is recorded in `contracts/implementation-status.md` (currently **v11.0.2**).
+- `contracts/openapi.yaml` is the sole authority for endpoints, parameters, request and response shapes, enum wire values, date formats, and status codes. `contracts/CHANGELOG.md` identifies breaking changes. The implemented version is recorded in `contracts/implementation-status.md` (currently **v11.1.0**).
 - On every contract update: read the changelog, re-audit every operation and component schema into `contracts/gap-report.md`, implement all `PARTIAL`, `DIVERGENT`, and `MISSING` items, then update `implementation-status.md` with `IMPLEMENTED` rows and file:line references. Record unresolved spec defects in `contracts/deviations.md`; do not guess or silently work around them.
 - Match JSON keys exactly. The spec uses snake_case keys; the client decodes with `.convertFromSnakeCase` and declares custom `CodingKeys` using the converted camel-case names (for example `sourceId`, `fileUrl`, `mediaId`). Verify the decoder strategy does not mangle any key.
 - Preserve required versus optional versus nullable exactly. Decode unknown values only when the contract marks an enum or string open; closed enums fail decoding. Accept ISO-8601 timestamps with or without fractional seconds where the contract uses timestamps. Model error responses with the typed `APIError` envelope and preserve status semantics such as 401, 403, 404, 409, 410, 415, 416, 422, 429, and 503.
@@ -222,6 +225,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
      - Under 30 seconds -> resume position = 0
      - 30s to 90% duration -> resume offered
      - 90%+ duration -> marked completed
+   - Test HLS resume strategies A and B: immediate seek inside the advertised range, detached status polling cadence and progress, `completed` target clamping, 10-minute deadline, cancellation generations, 404 rebuild-once then expiry failure, server `failed` state, bounded transport retries, and `Retry-After` retention on `APIError.http`.
    - Contract conformance tests must use `contracts/openapi.yaml` as the source of truth and assert exact wire keys, required-key failures, nullable values, enum values, timestamps, and error envelopes. A spec change is not complete until its fixtures and `contracts/implementation-status.md` are updated.
 2. iOS Compilation:
    - UIKit-only UI is excluded from macOS `swift test`; before completing UI or player features, build the app or compile the package for the iOS Simulator.

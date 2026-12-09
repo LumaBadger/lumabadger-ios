@@ -16,6 +16,25 @@ public final class PlaybackController {
         case failed(String)
     }
 
+    /// Progress reported while the player is detached and polling the server
+    /// for the segments needed to resume at `targetSeconds`.
+    public struct ResumePreparation: Equatable, Sendable {
+        public enum Phase: Equatable, Sendable {
+            case waitingForServer
+            case attaching
+        }
+
+        public var targetSeconds: Double
+        public var producedSeconds: Double
+        public var phase: Phase
+
+        /// Fraction of the resume target the server has produced, clamped 0...1.
+        public var progress: Double {
+            guard targetSeconds > 0 else { return phase == .attaching ? 1 : 0 }
+            return min(max(producedSeconds / targetSeconds, 0), 1)
+        }
+    }
+
     public private(set) var mediaID: String
     public let title: String
     public let isAudio: Bool
@@ -36,6 +55,14 @@ public final class PlaybackController {
     public private(set) var seekableTimeRange: ClosedRange<Double>?
     public private(set) var bufferedTimeRange: ClosedRange<Double>?
     public var gravity: AVLayerVideoGravity = .resizeAspect
+
+    /// Set while a detached HLS session is being prepared up to a resume point.
+    public private(set) var resumePreparation: ResumePreparation?
+    /// Explains why a detached resume wait ended without reaching the target.
+    public private(set) var resumeWaitMessage: String?
+    /// Hard upper bound on how long to wait for the server to produce a resume
+    /// point before handing control back to the user.
+    public var resumeWaitDeadline: TimeInterval = 600
 
     /// The portion of the program that AVFoundation can currently seek to.
     /// During an in-progress HLS session this tracks the segments advertised
@@ -86,14 +113,49 @@ public final class PlaybackController {
     private var targetDurationTask: Task<Void, Never>?
     private var hlsTargetDurationSeconds: Double?
     private var isReusingSession = false
+    private var resumeGeneration = 0
 
     private static let defaultStallWatchdogSeconds = 30.0
+    private static let resumeAttachTimeoutSeconds = 30.0
+    private static let resumeMaxTransientFailures = 4
+    private static let sessionCreateRateLimitRetries = 3
 
     static func stallWatchdogSeconds(for targetDuration: Double?) -> Double {
         guard let targetDuration, targetDuration.isFinite, targetDuration > 0 else {
             return defaultStallWatchdogSeconds
         }
         return max(defaultStallWatchdogSeconds, targetDuration * 2)
+    }
+
+    /// Strategy A seeks immediately; strategy B waits for the server when the
+    /// resume target lies beyond what AVFoundation can currently seek to.
+    static func shouldWaitForServer(
+        target: Double,
+        seekable: ClosedRange<Double>?,
+        mode: PlaybackMode?
+    ) -> Bool {
+        guard mode == .hls else { return false }
+        guard let seekable,
+              seekable.lowerBound.isFinite,
+              seekable.upperBound.isFinite else {
+            return true
+        }
+        return seekable.upperBound + 0.5 < target
+    }
+
+    static func serverProducedSatisfied(produced: Double, target: Double) -> Bool {
+        produced.isFinite && produced + 0.5 >= target
+    }
+
+    static func resumePollInterval(targetDuration: Int?) -> Double {
+        let seconds = Double(targetDuration ?? 2)
+        return min(max(seconds, 1), 6)
+    }
+
+    static func resolveResumeTarget(_ request: Double, duration: Double) -> Double {
+        guard request.isFinite else { return 0 }
+        let upper = duration.isFinite && duration > 0 ? duration : max(request, 0)
+        return max(0, min(request, upper))
     }
 
     static func scrubbableRange(
@@ -233,14 +295,26 @@ public final class PlaybackController {
         async let historyValue: [HistoryEntry]? = try? await client.history()
 
         let session: PlaybackSession
-        do {
-            session = try await client.createPlaybackSession(mediaID: mediaID, quality: quality)
-        } catch let error as APIError where error.isNotFound && allowStaleRetry {
-            guard let freshID = await staleMediaResolver?(), freshID != mediaID else {
-                throw error
+        var rateLimitAttempts = 0
+        while true {
+            do {
+                session = try await client.createPlaybackSession(mediaID: mediaID, quality: quality)
+                break
+            } catch let error as APIError where error.isNotFound && allowStaleRetry {
+                guard let freshID = await staleMediaResolver?(), freshID != mediaID else {
+                    throw error
+                }
+                mediaID = freshID
+                return try await loadRemoteSession(using: client, allowStaleRetry: false)
+            } catch let error as APIError
+                where error.statusCode == 429
+                    && rateLimitAttempts < Self.sessionCreateRateLimitRetries {
+                rateLimitAttempts += 1
+                let delay = error.retryAfter
+                    ?? pow(2, Double(rateLimitAttempts - 1))
+                try? await Task.sleep(for: .seconds(delay))
+                continue
             }
-            mediaID = freshID
-            return try await loadRemoteSession(using: client, allowStaleRetry: false)
         }
 
         let details = await detailsValue
@@ -322,7 +396,7 @@ public final class PlaybackController {
             player.replaceCurrentItem(with: item)
             observe(item)
             status = .ready
-            start(from: resume)
+            await beginResume(to: resume)
             return
         }
         await rebuildSession(resumingAt: resume)
@@ -344,8 +418,189 @@ public final class PlaybackController {
         }
         await prepare()
         if status == .ready, resume > 0 {
-            start(from: resume)
+            await beginResume(to: resume, allowRebuild: false)
         }
+    }
+
+    // MARK: - Resume preparation
+
+    /// Resumes from the item's suggested start using strategy A (seek when the
+    /// target is already seekable) or B (detach and wait for the server).
+    public func resumePlayback() async {
+        let target = suggestedStart ?? 0
+        await beginResume(to: target)
+    }
+
+    /// Cancels a pending detached wait, keeping the item paused at the start so
+    /// the user can start over or try again.
+    public func cancelResumePreparation() {
+        guard resumePreparation != nil else { return }
+        resumeGeneration += 1
+        resumePreparation = nil
+        resumeWaitMessage = nil
+        reattachFreshItemAtStart()
+    }
+
+    private func beginResume(to request: Double, allowRebuild: Bool = true) async {
+        resumeWaitMessage = nil
+        let target = Self.resolveResumeTarget(request, duration: duration)
+        if Self.shouldWaitForServer(
+            target: target,
+            seekable: seekableTimeRange,
+            mode: session?.mode
+        ) {
+            await waitForResumePoint(target, allowRebuild: allowRebuild)
+        } else {
+            start(from: target)
+        }
+    }
+
+    private func waitForResumePoint(_ target: Double, allowRebuild: Bool) async {
+        guard let session,
+              session.mode == .hls,
+              let sessionID = session.sessionID,
+              let client else {
+            start(from: target)
+            return
+        }
+
+        isReusingSession = false
+        resumeGeneration += 1
+        let generation = resumeGeneration
+        resumeWaitMessage = nil
+        teardownItem()
+        player.pause()
+        isPlaying = false
+        isBuffering = false
+        stallTask?.cancel()
+        stallTask = nil
+        resumePreparation = ResumePreparation(
+            targetSeconds: target,
+            producedSeconds: 0,
+            phase: .waitingForServer
+        )
+
+        let deadline = Date().addingTimeInterval(resumeWaitDeadline)
+        var transientFailures = 0
+        while !Task.isCancelled, generation == resumeGeneration {
+            if Date() >= deadline {
+                guard generation == resumeGeneration else { return }
+                endResumeWait(
+                    message: "Preparing your resume point took too long. "
+                        + "Try again or start from the beginning."
+                )
+                return
+            }
+
+            let status: PlaybackSessionStatus
+            do {
+                status = try await client.playbackSessionStatus(sessionID: sessionID)
+            } catch let error as APIError where error.isNotFound {
+                guard generation == resumeGeneration else { return }
+                resumePreparation = nil
+                if allowRebuild {
+                    await rebuildSession(resumingAt: target)
+                } else {
+                    fail("The playback session expired. Try again.")
+                }
+                return
+            } catch let error as APIError {
+                guard generation == resumeGeneration else { return }
+                if case .transport = error,
+                   transientFailures < Self.resumeMaxTransientFailures {
+                    transientFailures += 1
+                    let backoff = min(pow(2, Double(transientFailures - 1)), 8)
+                    try? await Task.sleep(for: .seconds(backoff))
+                    continue
+                }
+                resumePreparation = nil
+                fail(error.localizedDescription)
+                return
+            } catch {
+                guard generation == resumeGeneration else { return }
+                resumePreparation = nil
+                fail(error.localizedDescription)
+                return
+            }
+            guard generation == resumeGeneration else { return }
+
+            switch status.state {
+            case .failed:
+                resumePreparation = nil
+                fail(status.error ?? "The server could not prepare this stream.")
+                return
+            case .starting, .transcoding, .completed:
+                resumePreparation?.producedSeconds = status.producedSeconds
+                let satisfied = status.state == .completed
+                    || Self.serverProducedSatisfied(
+                        produced: status.producedSeconds,
+                        target: target
+                    )
+                if satisfied {
+                    let finalTarget = status.state == .completed
+                        ? Self.resolveResumeTarget(target, duration: duration)
+                        : target
+                    resumePreparation?.phase = .attaching
+                    await attachAndSeek(to: finalTarget, generation: generation)
+                    return
+                }
+            }
+
+            let interval = Self.resumePollInterval(targetDuration: status.targetDuration)
+            try? await Task.sleep(for: .seconds(interval))
+        }
+    }
+
+    private func attachAndSeek(to target: Double, generation: Int) async {
+        guard generation == resumeGeneration, let session else { return }
+        let item = AVPlayerItem(asset: makeAsset(for: session.url))
+        player.replaceCurrentItem(with: item)
+        observe(item)
+
+        let deadline = Date().addingTimeInterval(Self.resumeAttachTimeoutSeconds)
+        while !Task.isCancelled, generation == resumeGeneration {
+            if item.status == .failed {
+                resumePreparation = nil
+                fail(item.error?.localizedDescription
+                    ?? "The media could not be played. Check the server and try again.")
+                return
+            }
+            updateTimeRanges()
+            if item.status == .readyToPlay,
+               let seekable = seekableTimeRange,
+               seekable.upperBound + 0.5 >= target {
+                resumePreparation = nil
+                start(from: target)
+                return
+            }
+            if Date() >= deadline {
+                resumePreparation = nil
+                fail("Timed out preparing the resume point. Try again.")
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    private func endResumeWait(message: String) {
+        resumeGeneration += 1
+        resumePreparation = nil
+        resumeWaitMessage = message
+        reattachFreshItemAtStart()
+    }
+
+    private func reattachFreshItemAtStart() {
+        player.pause()
+        isPlaying = false
+        isBuffering = false
+        currentTime = 0
+        guard let session else {
+            teardownItem()
+            return
+        }
+        let item = AVPlayerItem(asset: makeAsset(for: session.url))
+        player.replaceCurrentItem(with: item)
+        observe(item)
     }
 
     private func fallbackSubtitles(from details: MediaDetails?) -> [SubtitleTrack] {
@@ -397,6 +652,9 @@ public final class PlaybackController {
 
     public func play() {
         guard status == .ready else { return }
+        if resumePreparation != nil {
+            cancelResumePreparation()
+        }
         if !didStart {
             start(from: 0)
             return
@@ -410,6 +668,11 @@ public final class PlaybackController {
 
     public func pause() {
         startGeneration += 1
+        if resumePreparation != nil {
+            resumeGeneration += 1
+            resumePreparation = nil
+            reattachFreshItemAtStart()
+        }
         player.pause()
         isPlaying = false
         updateCurrentTime()
@@ -458,6 +721,9 @@ public final class PlaybackController {
         stallTask?.cancel()
         stallTask = nil
         resetTargetDuration()
+        resumeGeneration += 1
+        resumePreparation = nil
+        resumeWaitMessage = nil
         player.pause()
         teardownItem()
         nowPlaying.deactivate()
@@ -684,6 +950,8 @@ public final class PlaybackController {
 
     private func fail(_ message: String) {
         guard status == .ready || status == .loading else { return }
+        resumeGeneration += 1
+        resumePreparation = nil
         isReusingSession = false
         stopTicker()
         stallTask?.cancel()

@@ -180,6 +180,12 @@ public struct AudioPlayerView: View {
                 Spacer(minLength: 0)
             }
             .padding(24)
+
+            if let preparation = controller.resumePreparation {
+                audioResumePreparationOverlay(preparation)
+            } else if let message = controller.resumeWaitMessage {
+                audioResumeWaitMessageOverlay(message)
+            }
         }
         .task {
             await controller.prepare()
@@ -198,7 +204,7 @@ public struct AudioPlayerView: View {
             titleVisibility: .visible
         ) {
             Button("Resume from \(MediaFormatting.duration(controller.suggestedStart))") {
-                controller.start(from: controller.suggestedStart ?? 0)
+                Task { await controller.resumePlayback() }
             }
             Button("Start Over") {
                 controller.start(from: 0)
@@ -209,6 +215,62 @@ public struct AudioPlayerView: View {
         } message: {
             Text(controller.title)
         }
+    }
+
+    private func audioResumePreparationOverlay(
+        _ preparation: PlaybackController.ResumePreparation
+    ) -> some View {
+        VStack(spacing: 14) {
+            ProgressView(value: preparation.progress)
+                .tint(.white)
+                .frame(width: 220)
+            Text(preparation.phase == .attaching ? "Attaching to the stream…" : "Preparing your resume point…")
+                .font(.headline)
+            Text("The server is transcoding up to \(MediaFormatting.duration(preparation.targetSeconds)).")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button("Cancel") {
+                    controller.cancelResumePreparation()
+                }
+                .buttonStyle(.bordered)
+                Button("Start from Beginning") {
+                    controller.cancelResumePreparation()
+                    controller.start(from: 0)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(24)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
+        .foregroundStyle(.white)
+        .padding(32)
+    }
+
+    private func audioResumeWaitMessageOverlay(_ message: String) -> some View {
+        VStack(spacing: 12) {
+            Label("Couldn't Prepare Resume", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+            Text(message)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button("Retry") {
+                    Task { await controller.resumePlayback() }
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Start from Beginning") {
+                    controller.start(from: 0)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(24)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 20))
+        .foregroundStyle(.white)
+        .padding(32)
     }
 }
 #endif

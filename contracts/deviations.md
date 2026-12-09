@@ -1,4 +1,4 @@
-# Contract Deviations and Ambiguities — API v11.0.2
+# Contract Deviations and Ambiguities — API v11.1.0
 
 ## D1 — Playback response is a discriminated `oneOf` union
 
@@ -11,3 +11,10 @@
 ## No other open deviations
 
 D2 (`BrowseListing.limit` nullable) was resolved by contract v11.0.2 and removed. No additional undocumented endpoint, field, enum, request body, response schema, or status code is used by the client. Closed enums fail decoding, open capability strings remain strings, and error responses use the single documented envelope.
+
+## V11.1.0 status-polling behavior
+
+- `GET /api/v1/playback/{session_id}` is the documented status operation; the client uses it only for detached HLS resume preparation and treats HTTP `404` as an expired session.
+- `produced_seconds` is the produced segment duration relative to the session's `start_seconds`, not the full media duration. Resume polling compares it directly against the requested resume target because new sessions start at `start_seconds = 0`.
+- Status polling is itself session activity, so it refreshes the idle timeout without a separate keepalive flag. Polling stops on `completed` or `failed` and when the player is paused, closed, replaced, or superseded.
+- `expires_in_seconds` describes the remaining idle timeout before the status request refreshed it; the client does not use it as a resume deadline.

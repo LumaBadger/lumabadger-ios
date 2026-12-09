@@ -1,7 +1,7 @@
-# OpenVideo iOS Implementation Status — API Contract v11.0.2
+# OpenVideo iOS Implementation Status — API Contract v11.1.0
 
-Implemented contract version: **v11.0.2**
-Last verified: 2026-12-04
+Implemented contract version: **v11.1.0**
+Last verified: 2026-12-09
 Verification: `cd Packages/OpenVideoKit && swift test --disable-sandbox`
 
 All audited endpoints and schemas are implemented by the local Swift client.
@@ -28,6 +28,7 @@ All audited endpoints and schemas are implemented by the local Swift client.
 | `GET /api/v1/thumbnails/{media_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:334` |
 | `POST /api/v1/playback/session` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:214` |
 | `DELETE /api/v1/playback/{session_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:266` |
+| `GET /api/v1/playback/{session_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:276` |
 | `GET /api/v1/playback/{session_id}/master.m3u8` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` |
 | `GET /api/v1/playback/{session_id}/stream.m3u8` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` |
 | `GET /api/v1/playback/{session_id}/{segment_name}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` |
@@ -72,6 +73,7 @@ All audited endpoints and schemas are implemented by the local Swift client.
 | `PlaybackProgressResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:77` |
 | `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:225` |
 | `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` |
+| `PlaybackSessionStatus` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` |
 | `PlaybackSubtitleTrack` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:8` |
 | `ServerEndpoint` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:28` |
 | `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:150` |
