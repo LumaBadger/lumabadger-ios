@@ -66,6 +66,8 @@ public final class PlaybackController {
     private var heartbeatTask: Task<Void, Never>?
     private var isReusingSession = false
 
+    private static let stallWatchdogSeconds = 30
+
     public init(
         mediaID: String,
         title: String,
@@ -569,7 +571,7 @@ public final class PlaybackController {
         isBuffering = true
         stallTask?.cancel()
         stallTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .seconds(Self.stallWatchdogSeconds))
             guard !Task.isCancelled, let self else { return }
             guard self.status == .ready,
                   self.player.timeControlStatus != .playing,
