@@ -64,6 +64,33 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertNil(PlaybackController.mergedTimeRange(from: ranges))
     }
 
+    func testResolvedTimeRangeRetainsPreviousSnapshotOnEmptyUpdate() {
+        let previous = 0.0...120.0
+        XCTAssertEqual(
+            PlaybackController.resolvedTimeRange(from: [], previous: previous),
+            previous
+        )
+        XCTAssertEqual(
+            PlaybackController.resolvedTimeRange(
+                from: [CMTimeRange(start: .zero, duration: .zero)],
+                previous: previous
+            ),
+            previous
+        )
+    }
+
+    func testResolvedTimeRangeAdoptsNextNonEmptySnapshot() {
+        let next = CMTimeRange(
+            start: CMTime(seconds: 4, preferredTimescale: 600),
+            duration: CMTime(seconds: 4, preferredTimescale: 600)
+        )
+        XCTAssertEqual(
+            PlaybackController.resolvedTimeRange(from: [next], previous: 0.0...120.0),
+            4.0...8.0
+        )
+        XCTAssertNil(PlaybackController.resolvedTimeRange(from: [], previous: nil))
+    }
+
     func testScrubbableRangeTracksProducedEdge() {
         XCTAssertEqual(
             PlaybackController.scrubbableRange(seekable: 0...120, duration: 600),

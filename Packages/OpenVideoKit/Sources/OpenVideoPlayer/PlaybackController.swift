@@ -150,6 +150,16 @@ public final class PlaybackController {
         return merged
     }
 
+    /// AVFoundation briefly reports empty time-range arrays while it refreshes
+    /// an HLS playlist. Keep the previous non-empty snapshot instead of
+    /// collapsing the scrubber bands, then adopt the next real snapshot.
+    static func resolvedTimeRange(
+        from timeRanges: [CMTimeRange],
+        previous: ClosedRange<Double>?
+    ) -> ClosedRange<Double>? {
+        mergedTimeRange(from: timeRanges) ?? previous
+    }
+
     public init(
         mediaID: String,
         title: String,
@@ -530,6 +540,10 @@ public final class PlaybackController {
         isPlaying = player.timeControlStatus == .playing
         isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
 
+        if isBuffering, stallTask == nil {
+            handleStall()
+        }
+
         if isPlaying {
             stallTask?.cancel()
             stallTask = nil
@@ -568,11 +582,13 @@ public final class PlaybackController {
             bufferedTimeRange = nil
             return
         }
-        seekableTimeRange = Self.mergedTimeRange(
-            from: item.seekableTimeRanges.map(\.timeRangeValue)
+        seekableTimeRange = Self.resolvedTimeRange(
+            from: item.seekableTimeRanges.map(\.timeRangeValue),
+            previous: seekableTimeRange
         )
-        bufferedTimeRange = Self.mergedTimeRange(
-            from: item.loadedTimeRanges.map(\.timeRangeValue)
+        bufferedTimeRange = Self.resolvedTimeRange(
+            from: item.loadedTimeRanges.map(\.timeRangeValue),
+            previous: bufferedTimeRange
         )
     }
 

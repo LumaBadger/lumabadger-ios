@@ -126,7 +126,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Decode subtitle tracks from the playback session’s required `subtitle_tracks` array. Use each track’s advertised `url` verbatim so sidecar tracks (`/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`) and embedded tracks both work; resolve relative URLs against the server base URL. Do not rebuild sidecar URLs from stream indices, and do not add fallback keys the contract does not define.
 - Hide the captions control entirely when the playback session reports no subtitle tracks.
 - Do not expose an audio-track picker: the server does not support audio track selection, so AVPlayer’s exposed audible options must not be surfaced in the player UI.
-- During HLS playback of a session that is still being produced, bound scrubbing to `AVPlayerItem.seekableTimeRanges` (the segments advertised so far), show locally buffered `loadedTimeRanges` separately, and keep the full duration visible. Never issue a seek beyond the advertised end while transcoding is active; expand the range as segments arrive and unlock the full duration when the playlist becomes complete.
+- During HLS playback of a session that is still being produced, bound scrubbing to `AVPlayerItem.seekableTimeRanges` (the segments advertised so far), show locally buffered `loadedTimeRanges` separately, and keep the full duration visible. Never issue a seek beyond the advertised end while transcoding is active; expand the range as segments arrive and unlock the full duration when the playlist becomes complete. AVFoundation may emit an empty range snapshot while refreshing a playlist; retain the last non-empty snapshot for display until a new non-empty snapshot arrives, and do not treat an empty snapshot as deletion of active buffer.
 
 ### 4.3 Background Audio & Now Playing
 
@@ -138,7 +138,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Publish current track information to MPNowPlayingInfoCenter.default().nowPlayingInfo.
 - Wire playback commands (play, pause, toggle, skip) to MPRemoteCommandCenter.shared().
 - Activate the `.playback` audio session for video as well as audio, and deactivate it with `.notifyOthersOnDeactivation` when the player closes.
-- Observe `AVPlayerItem.status == .failed`, `AVPlayerItemFailedToPlayToEndTime`, and `AVPlayerItemPlaybackStalled` to surface a retry path. Detect end of playback with `AVPlayerItemDidPlayToEndTime`, not by comparing the clock to the duration.
+- Observe `AVPlayerItem.status == .failed`, `AVPlayerItemFailedToPlayToEndTime`, and `AVPlayerItemPlaybackStalled` to surface a retry path. Also run the same dynamic watchdog when the item remains in `waitingToPlayAtSpecifiedRate`, so an HLS event playlist that stops advancing cannot idle indefinitely without a retry path. Detect end of playback with `AVPlayerItemDidPlayToEndTime`, not by comparing the clock to the duration.
 - Serialize history heartbeats so an older in-flight update cannot overwrite a newer pause or dismissal position.
 
 ### 4.4 Persistence with GRDB.swift
