@@ -14,7 +14,7 @@ D2 (`BrowseListing.limit` nullable) was resolved by contract v11.0.2 and removed
 
 ## V11.1.0 status-polling behavior
 
-- `GET /api/v1/playback/{session_id}` is the documented status operation; the client uses it only for detached HLS resume preparation and treats HTTP `404` as an expired session.
-- `produced_seconds` is the produced segment duration relative to the session's `start_seconds`, not the full media duration. Resume polling compares it directly against the requested resume target because new sessions start at `start_seconds = 0`.
-- Status polling is itself session activity, so it refreshes the idle timeout without a separate keepalive flag. Polling stops on `completed` or `failed` and when the player is paused, closed, replaced, or superseded.
-- `expires_in_seconds` describes the remaining idle timeout before the status request refreshed it; the client does not use it as a resume deadline.
+- `GET /api/v1/playback/{session_id}` is the documented status operation; the client uses it for the initial HLS failure check, detached resume preparation, paused-session keepalive, and stall diagnosis. HTTP `404` means an expired session.
+- `produced_seconds` is the produced segment duration relative to the session's `start_seconds`, not the full media duration. Resume polling and stall progress compare `start_seconds + produced_seconds` against the target or previous progress.
+- Status polling is itself session activity, so it refreshes the idle timeout without a separate keepalive flag. Polling stops on `completed` or `failed`, when playback starts or ends, and when the player is closed or the session is replaced. While paused, the client polls at half of `expires_in_seconds`, clamped 1...30 seconds.
+- `expires_in_seconds` describes the remaining idle timeout before the status request refreshed it. The client uses it only to schedule paused-session keepalive, not as a resume deadline.

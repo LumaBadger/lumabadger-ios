@@ -234,10 +234,30 @@ final class PlaybackControllerTests: XCTestCase {
     }
 
     func testServerProducedSatisfiedAllowsHalfSecondSlack() {
-        XCTAssertTrue(PlaybackController.serverProducedSatisfied(produced: 132, target: 132))
-        XCTAssertTrue(PlaybackController.serverProducedSatisfied(produced: 131.6, target: 132))
-        XCTAssertFalse(PlaybackController.serverProducedSatisfied(produced: 131, target: 132))
-        XCTAssertFalse(PlaybackController.serverProducedSatisfied(produced: .infinity, target: 132))
+        XCTAssertTrue(PlaybackController.serverProducedSatisfied(
+            startSeconds: 0, produced: 132, target: 132
+        ))
+        XCTAssertTrue(PlaybackController.serverProducedSatisfied(
+            startSeconds: 0, produced: 131.6, target: 132
+        ))
+        XCTAssertFalse(PlaybackController.serverProducedSatisfied(
+            startSeconds: 0, produced: 131, target: 132
+        ))
+        XCTAssertFalse(PlaybackController.serverProducedSatisfied(
+            startSeconds: 0, produced: .infinity, target: 132
+        ))
+    }
+
+    func testServerProducedSatisfiedUsesSessionStartOffset() {
+        XCTAssertTrue(PlaybackController.serverProducedSatisfied(
+            startSeconds: 100, produced: 32, target: 132
+        ))
+        XCTAssertFalse(PlaybackController.serverProducedSatisfied(
+            startSeconds: 100, produced: 31, target: 132
+        ))
+        XCTAssertFalse(PlaybackController.serverProducedSatisfied(
+            startSeconds: .infinity, produced: 32, target: 132
+        ))
     }
 
     func testResumePollIntervalClampsToContractBounds() {
@@ -245,6 +265,29 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertEqual(PlaybackController.resumePollInterval(targetDuration: 0), 1)
         XCTAssertEqual(PlaybackController.resumePollInterval(targetDuration: 4), 4)
         XCTAssertEqual(PlaybackController.resumePollInterval(targetDuration: 30), 6)
+    }
+
+    func testKeepalivePollIntervalUsesSessionExpiry() {
+        XCTAssertEqual(PlaybackController.keepalivePollInterval(expiresInSeconds: 60), 30)
+        XCTAssertEqual(PlaybackController.keepalivePollInterval(expiresInSeconds: 20), 10)
+        XCTAssertEqual(PlaybackController.keepalivePollInterval(expiresInSeconds: 2), 1)
+        XCTAssertEqual(PlaybackController.keepalivePollInterval(expiresInSeconds: 0), 5)
+        XCTAssertEqual(PlaybackController.keepalivePollInterval(expiresInSeconds: .infinity), 5)
+    }
+
+    func testStallExtensionRequiresNewProgressAndIsBounded() {
+        XCTAssertTrue(PlaybackController.shouldExtendStall(
+            producedSeconds: 12, lastProducedSeconds: 8, extensions: 0
+        ))
+        XCTAssertFalse(PlaybackController.shouldExtendStall(
+            producedSeconds: 8, lastProducedSeconds: 8, extensions: 0
+        ))
+        XCTAssertFalse(PlaybackController.shouldExtendStall(
+            producedSeconds: 12, lastProducedSeconds: 8, extensions: 2
+        ))
+        XCTAssertFalse(PlaybackController.shouldExtendStall(
+            producedSeconds: .infinity, lastProducedSeconds: 8, extensions: 0
+        ))
     }
 
     func testResolveResumeTargetClampsToDuration() {
@@ -274,6 +317,13 @@ final class PlaybackControllerTests: XCTestCase {
             phase: .attaching
         )
         XCTAssertEqual(attaching.progress, 1)
+        let offset = PlaybackController.ResumePreparation(
+            targetSeconds: 100,
+            producedSeconds: 40,
+            startSeconds: 40,
+            phase: .waitingForServer
+        )
+        XCTAssertEqual(offset.progress, 0.8, accuracy: 0.0001)
     }
 
     func testResumeDeadlineDefaultsToTenMinutes() {
@@ -351,6 +401,7 @@ final class PlaybackControllerTests: XCTestCase {
             configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
             session: session
         )
+        let statusAttempts = LockedAttempts()
 
         PlayerMockURLProtocol.handler = { request in
             let url = request.url!
@@ -364,11 +415,19 @@ final class PlaybackControllerTests: XCTestCase {
                 "subtitle_tracks":[]}
                 """
             } else if url.path.hasPrefix("/api/v1/playback/") {
-                body = """
-                {"session_id":"session-1","state":"failed","start_seconds":0,\
-                "produced_seconds":0.0,"target_duration":4,"endlist":false,\
-                "expires_in_seconds":10.0,"error":"Encoder crashed"}
-                """
+                if statusAttempts.increment() == 1 {
+                    body = """
+                    {"session_id":"session-1","state":"starting","start_seconds":0,\
+                    "produced_seconds":0.0,"target_duration":4,"endlist":false,\
+                    "expires_in_seconds":10.0,"error":null}
+                    """
+                } else {
+                    body = """
+                    {"session_id":"session-1","state":"failed","start_seconds":0,\
+                    "produced_seconds":0.0,"target_duration":4,"endlist":false,\
+                    "expires_in_seconds":10.0,"error":"Encoder crashed"}
+                    """
+                }
             } else if url.path.contains("/media/") {
                 body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
             } else {
@@ -453,6 +512,174 @@ final class PlaybackControllerTests: XCTestCase {
             return XCTFail("Expected the rebuilt session's expiry to fail the wait")
         }
         XCTAssertEqual(message, "The playback session expired. Try again.")
+    }
+
+    func testPrepareFailsWhenInitialSessionStatusFailed() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            let body: String
+            if url.path.hasSuffix("/playback/session") {
+                body = """
+                {"mode":"hls","session_id":"session-1",\
+                "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
+                "start_seconds":0,"duration_seconds":600,"resume_position_seconds":0,\
+                "subtitle_tracks":[]}
+                """
+            } else if url.path.hasPrefix("/api/v1/playback/") {
+                body = """
+                {"session_id":"session-1","state":"failed","start_seconds":0,\
+                "produced_seconds":0.0,"target_duration":4,"endlist":false,\
+                "expires_in_seconds":10.0,"error":"Encoder crashed"}
+                """
+            } else if url.path.contains("/media/") {
+                body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
+            } else {
+                body = #"{"items":[]}"#
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(body.utf8))
+        }
+
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        await controller.prepare()
+
+        guard case let .failed(message) = controller.status else {
+            return XCTFail("Expected the initial transcode failure to surface")
+        }
+        XCTAssertEqual(message, "Encoder crashed")
+    }
+
+    func testPrepareSurfacesInitialTranscoding502() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            if url.path.hasPrefix("/api/v1/playback/") && !url.path.hasSuffix("/playback/session") {
+                return (
+                    HTTPURLResponse(url: url, statusCode: 502, httpVersion: nil, headerFields: nil)!,
+                    Data("upstream unavailable".utf8)
+                )
+            }
+            let body: String
+            if url.path.hasSuffix("/playback/session") {
+                body = """
+                {"mode":"hls","session_id":"session-1",\
+                "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
+                "start_seconds":0,"duration_seconds":600,"resume_position_seconds":0,\
+                "subtitle_tracks":[]}
+                """
+            } else if url.path.contains("/media/") {
+                body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
+            } else {
+                body = #"{"items":[]}"#
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(body.utf8))
+        }
+
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        await controller.prepare()
+
+        guard case let .failed(message) = controller.status else {
+            return XCTFail("Expected the initial transcoding failure to surface")
+        }
+        XCTAssertEqual(
+            message,
+            "The server could not transcode this stream. Try again later."
+        )
+    }
+
+    func testPausePollsHLSSessionStatusToKeepSessionAlive() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+        let statusRequested = expectation(description: "Paused session status polled")
+        statusRequested.assertForOverFulfill = false
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            if request.httpMethod == "DELETE" {
+                return (
+                    HTTPURLResponse(url: url, statusCode: 204, httpVersion: nil, headerFields: nil)!,
+                    Data()
+                )
+            }
+            if url.path.hasPrefix("/api/v1/playback/") && !url.path.hasSuffix("/playback/session") {
+                statusRequested.fulfill()
+                let body = """
+                {"session_id":"session-1","state":"transcoding","start_seconds":0,\
+                "produced_seconds":12.0,"target_duration":4,"endlist":false,\
+                "expires_in_seconds":20.0,"error":null}
+                """
+                let response = HTTPURLResponse(
+                    url: url,
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json"]
+                )!
+                return (response, Data(body.utf8))
+            }
+            let body: String
+            if url.path.hasSuffix("/playback/session") {
+                body = """
+                {"mode":"hls","session_id":"session-1",\
+                "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
+                "start_seconds":0,"duration_seconds":600,"resume_position_seconds":0,\
+                "subtitle_tracks":[]}
+                """
+            } else if url.path.contains("/media/") {
+                body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
+            } else {
+                body = #"{"items":[]}"#
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(body.utf8))
+        }
+
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        await controller.prepare()
+        XCTAssertEqual(controller.status, .ready)
+
+        controller.pause()
+        await fulfillment(of: [statusRequested], timeout: 2)
+        controller.finish()
+        XCTAssertNil(controller.resumePreparation)
     }
 }
 

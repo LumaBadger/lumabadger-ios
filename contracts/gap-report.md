@@ -7,7 +7,7 @@ Scope: all 34 operations, 30 component schemas, shared parameters, enums, reques
 
 ## Result
 
-No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items remain. Contract v11.1.0 adds HLS playback session status polling through `GET /api/v1/playback/{session_id}` and the `PlaybackSessionStatus` schema. The Swift client decodes all status fields, preserves `Retry-After` on HTTP errors, and uses status polling for detached resume preparation. Contract v11.0.2 resolved D2 by making `BrowseListing.limit` a required non-null integer; D1 remains a valid OpenAPI modeling note with no server-side fix required.
+No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items remain. Contract v11.1.0 adds HLS playback session status polling through `GET /api/v1/playback/{session_id}` and the `PlaybackSessionStatus` schema. The Swift client decodes all status fields, preserves `Retry-After` on HTTP errors, and uses status polling for the initial HLS failure check, detached resume preparation, paused-session keepalive, and stall diagnosis. Contract v11.0.2 resolved D2 by making `BrowseListing.limit` a required non-null integer; D1 remains a valid OpenAPI modeling note with no server-side fix required.
 
 The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.convertToSnakeCase`, and every custom `CodingKeys` declaration uses the converted camel-case keys. Datetimes use a custom ISO-8601 decoder that accepts timestamps with or without fractional seconds. Unknown enum values fail only where the contract marks the enum closed.
 
@@ -18,7 +18,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | Contract version | v11.0.2 | v11.1.0 |
 | Playback session status | No status endpoint | `GET /api/v1/playback/{session_id}` with `PlaybackSessionStatus` |
 | `PlaybackSessionStatus` | Not present | Required `session_id`, closed `state`, `start_seconds`, `produced_seconds`, `target_duration`, `endlist`, `expires_in_seconds`, nullable `error` |
-| HLS resume behavior | Seek within the advertised range only | Strategy A seek when already seekable; strategy B detach and poll status until the target is produced |
+| HLS resume behavior | Seek within the advertised range only | Strategy A seek when already seekable; strategy B detach and poll status until `start_seconds + produced_seconds` reaches the target; paused sessions keep alive with status polling |
 | Error retry metadata | `Retry-After` preserved for download errors | `APIError.http` now retains `retryAfter` for all HTTP errors |
 | Endpoints | 33 audited | 34 audited |
 | Schemas | 29 audited | 30 audited |
@@ -68,7 +68,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `GET /api/v1/thumbnails/{media_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:334` | Deprecated alias; client intentionally uses the `.jpg` path. |
 | `POST /api/v1/playback/session` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:214` | `PlaybackSessionRequest` body; 201 direct/HLS response decoded through a mode envelope; 401/403/404/415/422/429/503 typed. |
 | `DELETE /api/v1/playback/{session_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:266` | 204; 401 typed. |
-| `GET /api/v1/playback/{session_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:276` | `PlaybackSessionStatus`; 401/404 typed. Detached HLS resume polls this endpoint until the target is produced or `completed`; 404 is treated as an expired session. |
+| `GET /api/v1/playback/{session_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:276` | `PlaybackSessionStatus`; 401/404 typed. Initial HLS preparation surfaces `failed`; detached resume polls until the absolute produced position reaches the target or `completed`; paused sessions poll using `expires_in_seconds`; stall handling checks status before failing. 404 is treated as an expired session. |
 | `GET /api/v1/playback/{session_id}/master.m3u8` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` | AVPlayer loads the returned playlist URL; bearer auth is attached to asset requests, including playlist/segment fetches. |
 | `GET /api/v1/playback/{session_id}/stream.m3u8` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` | Loaded by AVPlayer from the master playlist; 401/404/502/503 surface through item failure/retry. |
 | `GET /api/v1/playback/{session_id}/{segment_name}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoPlayer/PlaybackController.swift:602` | Loaded by AVPlayer with authenticated asset headers; 401/404/502/503 surface through item failure/retry. |
@@ -113,7 +113,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `PlaybackProgressResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:77` | Required media/progress fields. |
 | `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:225` | Position and duration encoded with snake-case conversion. |
 | `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` | Required `media_id`, `start_seconds`; optional `quality` and `client_capabilities`. Capabilities are omitted when a streaming quality is selected so the server selects HLS; `low`, `medium`, and `high` map to 480p, 720p, and 1080p. |
-| `PlaybackSessionStatus` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` | Required `session_id`, closed `state` (`starting`, `transcoding`, `completed`, `failed`), `start_seconds`, `produced_seconds`, `target_duration`, `endlist`, `expires_in_seconds`, and nullable `error`. Used by detached HLS resume polling. |
+| `PlaybackSessionStatus` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` | Required `session_id`, closed `state` (`starting`, `transcoding`, `completed`, `failed`), `start_seconds`, `produced_seconds`, `target_duration`, `endlist`, `expires_in_seconds`, and nullable `error`. `produced_seconds` is relative to `start_seconds`; used for initial HLS checks, detached resume polling, paused-session keepalive, and stall diagnosis. |
 | `PlaybackSubtitleTrack` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:8` | Required nullable language/label/codec; required `id`, closed `kind`, `url`; unknown `kind` cannot occur under the closed spec enum. |
 | `ServerEndpoint` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:28` | Wire DTO at `ServerDTOs.swift:132`; URL, kind, and required label decoded. |
 | `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:150` | Required `server_id`, `endpoints`. |
@@ -130,7 +130,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `ServerEndpoint.kind` (`external`, `bonjour`, `lan`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:4` | Wire subset supported; extra `manual`/`legacy` cases exist for locally saved candidates only. |
 | `PlaybackSubtitleTrack.kind` (`embedded`, `sidecar`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:9` | Closed spec enum; maps wire value to subtitle loading behavior. |
 | `PlaybackResponse.mode` (`direct`, `hls`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:3` | Discriminator decoded before mode-specific fields; closed spec enum. |
-| `PlaybackSessionStatus.state` (`starting`, `transcoding`, `completed`, `failed`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` | Closed spec enum; unknown states fail decoding. Resume polling stops on `completed` or `failed`. |
+| `PlaybackSessionStatus.state` (`starting`, `transcoding`, `completed`, `failed`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` | Closed spec enum; unknown states fail decoding. Resume polling and paused keepalive stop on `completed` or `failed`. |
 | `HistoryItem.kind` (`folder`, `video`, `audio`, `image`, `other`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:16` | Reuses the media kind model; required on every history item. |
 | Server capability strings | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:48` | Raw capability strings are preserved; typed cases cover known values and unknown strings remain usable. |
 
@@ -158,5 +158,5 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 - [x] v11.0.2 `BrowseListing.limit` required non-null `Int`; missing and null values covered by tests.
 - [x] v11.1.0 `PlaybackSessionStatus` decoding and `GET /api/v1/playback/{session_id}`.
 - [x] `Retry-After` retention on `APIError.http` for numeric and HTTP-date values.
-- [x] Detached HLS resume polling, 10-minute deadline, 404 rebuild-once expiry behavior, and cancellation.
+- [x] Detached HLS resume polling with relative produced progress, initial failure check, paused-session keepalive, status-aware stall handling, 10-minute deadline, 404 rebuild-once expiry behavior, and cancellation.
 - [x] `swift test --disable-sandbox` passes for all package test targets.

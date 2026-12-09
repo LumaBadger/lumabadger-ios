@@ -25,13 +25,16 @@ public final class PlaybackController {
         }
 
         public var targetSeconds: Double
+        /// Server-produced duration relative to `startSeconds`.
         public var producedSeconds: Double
+        /// Session source offset echoed by the server.
+        public var startSeconds: Double = 0
         public var phase: Phase
 
         /// Fraction of the resume target the server has produced, clamped 0...1.
         public var progress: Double {
             guard targetSeconds > 0 else { return phase == .attaching ? 1 : 0 }
-            return min(max(producedSeconds / targetSeconds, 0), 1)
+            return min(max((startSeconds + producedSeconds) / targetSeconds, 0), 1)
         }
     }
 
@@ -111,9 +114,13 @@ public final class PlaybackController {
     private var stallTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var targetDurationTask: Task<Void, Never>?
+    private var keepaliveTask: Task<Void, Never>?
     private var hlsTargetDurationSeconds: Double?
     private var isReusingSession = false
     private var resumeGeneration = 0
+    private var stallExtensionCount = 0
+    private var lastStallProducedSeconds: Double = 0
+    private var pausedForKeepalive = false
 
     private static let defaultStallWatchdogSeconds = 30.0
     private static let resumeAttachTimeoutSeconds = 30.0
@@ -143,13 +150,34 @@ public final class PlaybackController {
         return seekable.upperBound + 0.5 < target
     }
 
-    static func serverProducedSatisfied(produced: Double, target: Double) -> Bool {
-        produced.isFinite && produced + 0.5 >= target
+    static func serverProducedSatisfied(startSeconds: Double, produced: Double, target: Double) -> Bool {
+        let producedThrough = startSeconds + produced
+        return startSeconds.isFinite
+            && produced.isFinite
+            && producedThrough + 0.5 >= target
     }
 
     static func resumePollInterval(targetDuration: Int?) -> Double {
         let seconds = Double(targetDuration ?? 2)
         return min(max(seconds, 1), 6)
+    }
+
+    static func keepalivePollInterval(expiresInSeconds: Double) -> Double {
+        guard expiresInSeconds.isFinite, expiresInSeconds > 0 else { return 5 }
+        return min(max(expiresInSeconds / 2, 1), 30)
+    }
+
+    static func shouldExtendStall(
+        producedSeconds: Double,
+        lastProducedSeconds: Double,
+        extensions: Int
+    ) -> Bool {
+        guard extensions < 2,
+              producedSeconds.isFinite,
+              lastProducedSeconds.isFinite else {
+            return false
+        }
+        return producedSeconds > lastProducedSeconds + 0.01
     }
 
     static func resolveResumeTarget(_ request: Double, duration: Double) -> Double {
@@ -285,6 +313,8 @@ public final class PlaybackController {
                 "This audio format is not supported. Ask the server owner to enable "
                     + "an AVFoundation-compatible audio stream."
             )
+        } catch let error as APIError {
+            status = .failed(Self.playbackFailureMessage(for: error))
         } catch {
             status = .failed(error.localizedDescription)
         }
@@ -326,6 +356,27 @@ public final class PlaybackController {
             ? fallbackSubtitles(from: details)
             : session.subtitles
 
+        if session.mode == .hls,
+           let sessionID = session.sessionID {
+            do {
+                let initialStatus = try await client.playbackSessionStatus(sessionID: sessionID)
+                if initialStatus.state == .failed {
+                    status = .failed(
+                        initialStatus.error ?? "The server could not prepare this stream."
+                    )
+                    return
+                }
+                if let targetDuration = initialStatus.targetDuration {
+                    hlsTargetDurationSeconds = Double(targetDuration)
+                }
+            } catch let error as APIError where error.statusCode == 502 {
+                status = .failed(Self.playbackFailureMessage(for: error))
+                return
+            } catch {
+                // Status is advisory during preparation; item loading surfaces other failures.
+            }
+        }
+
         var resume = session.resumePositionSeconds
         if resume == 0,
            let history = await historyValue,
@@ -360,7 +411,15 @@ public final class PlaybackController {
         let url = session.url
         let sessionID = session.sessionID
         targetDurationTask = Task { [weak self] in
-            let duration = await client.hlsTargetDuration(for: url)
+            var duration: Double?
+            if let sessionID,
+               let status = try? await client.playbackSessionStatus(sessionID: sessionID),
+               let targetDuration = status.targetDuration {
+                duration = Double(targetDuration)
+            }
+            if duration == nil {
+                duration = await client.hlsTargetDuration(for: url)
+            }
             guard !Task.isCancelled, let self else { return }
             guard self.session?.sessionID == sessionID, self.session?.url == url else { return }
             self.targetDurationTask = nil
@@ -404,6 +463,8 @@ public final class PlaybackController {
 
     private func rebuildSession(resumingAt resume: Double) async {
         isReusingSession = false
+        pausedForKeepalive = false
+        stopSessionKeepalive()
         let previousSession = session
         resetTargetDuration()
         teardownItem()
@@ -514,7 +575,7 @@ public final class PlaybackController {
                     continue
                 }
                 resumePreparation = nil
-                fail(error.localizedDescription)
+                fail(Self.playbackFailureMessage(for: error))
                 return
             } catch {
                 guard generation == resumeGeneration else { return }
@@ -530,9 +591,11 @@ public final class PlaybackController {
                 fail(status.error ?? "The server could not prepare this stream.")
                 return
             case .starting, .transcoding, .completed:
+                resumePreparation?.startSeconds = status.startSeconds
                 resumePreparation?.producedSeconds = status.producedSeconds
                 let satisfied = status.state == .completed
                     || Self.serverProducedSatisfied(
+                        startSeconds: status.startSeconds,
                         produced: status.producedSeconds,
                         target: target
                     )
@@ -623,6 +686,10 @@ public final class PlaybackController {
 
     public func start(from seconds: Double = 0) {
         guard status == .ready else { return }
+        pausedForKeepalive = false
+        stopSessionKeepalive()
+        stallExtensionCount = 0
+        lastStallProducedSeconds = 0
         startGeneration += 1
         let generation = startGeneration
         didStart = true
@@ -652,6 +719,8 @@ public final class PlaybackController {
 
     public func play() {
         guard status == .ready else { return }
+        pausedForKeepalive = false
+        stopSessionKeepalive()
         if resumePreparation != nil {
             cancelResumePreparation()
         }
@@ -680,6 +749,8 @@ public final class PlaybackController {
         stallTask?.cancel()
         stallTask = nil
         isBuffering = false
+        pausedForKeepalive = true
+        startSessionKeepaliveIfNeeded()
         sendHeartbeat()
         nowPlaying.update(position: currentTime, duration: duration, isPlaying: false)
     }
@@ -717,6 +788,8 @@ public final class PlaybackController {
             updateCurrentTime()
             pause()
         }
+        pausedForKeepalive = false
+        stopSessionKeepalive()
         stopTicker()
         stallTask?.cancel()
         stallTask = nil
@@ -796,6 +869,68 @@ public final class PlaybackController {
         ticker = nil
     }
 
+    private func startSessionKeepaliveIfNeeded() {
+        guard keepaliveTask == nil,
+              pausedForKeepalive,
+              status == .ready,
+              let client,
+              let session,
+              session.mode == .hls,
+              let sessionID = session.sessionID else {
+            return
+        }
+        keepaliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                var interval = 5.0
+                do {
+                    let status = try await client.playbackSessionStatus(sessionID: sessionID)
+                    guard !Task.isCancelled,
+                          self.session?.sessionID == sessionID,
+                          self.status == .ready,
+                          self.pausedForKeepalive else {
+                        return
+                    }
+                    if status.state == .failed {
+                        self.stopSessionKeepalive()
+                        self.fail(
+                            status.error ?? "The server could not prepare this stream."
+                        )
+                        return
+                    }
+                    interval = Self.keepalivePollInterval(
+                        expiresInSeconds: status.expiresInSeconds
+                    )
+                } catch let error as APIError where error.isNotFound {
+                    guard !Task.isCancelled,
+                          self.session?.sessionID == sessionID else {
+                        return
+                    }
+                    self.session = nil
+                    self.stopSessionKeepalive()
+                    self.fail("The playback session expired. Try again.")
+                    return
+                } catch let error as APIError where error.statusCode == 502 {
+                    guard !Task.isCancelled,
+                          self.session?.sessionID == sessionID else {
+                        return
+                    }
+                    self.stopSessionKeepalive()
+                    self.fail(Self.playbackFailureMessage(for: error))
+                    return
+                } catch {
+                    interval = 5
+                }
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
+    }
+
+    private func stopSessionKeepalive() {
+        keepaliveTask?.cancel()
+        keepaliveTask = nil
+    }
+
     private func tick() {
         guard status == .ready, !hasEnded else {
             stopTicker()
@@ -815,6 +950,8 @@ public final class PlaybackController {
             stallTask = nil
             isBuffering = false
             isReusingSession = false
+            stallExtensionCount = 0
+            lastStallProducedSeconds = 0
         }
 
         if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0 {
@@ -953,6 +1090,8 @@ public final class PlaybackController {
         resumeGeneration += 1
         resumePreparation = nil
         isReusingSession = false
+        pausedForKeepalive = false
+        stopSessionKeepalive()
         stopTicker()
         stallTask?.cancel()
         stallTask = nil
@@ -989,13 +1128,66 @@ public final class PlaybackController {
         stallTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(timeout))
             guard !Task.isCancelled, let self else { return }
-            guard self.status == .ready,
-                  self.player.timeControlStatus != .playing,
-                  !self.hasEnded else {
-                return
-            }
-            self.handleFatalItemError("Playback stalled. Check your connection and try again.")
+            await self.confirmStall()
         }
+    }
+
+    private func confirmStall() async {
+        guard status == .ready,
+              player.timeControlStatus != .playing,
+              !hasEnded else {
+            return
+        }
+
+        if let session,
+           session.mode == .hls,
+           let sessionID = session.sessionID,
+           let client {
+            do {
+                let sessionStatus = try await client.playbackSessionStatus(sessionID: sessionID)
+                guard status == .ready,
+                      player.timeControlStatus != .playing,
+                      !hasEnded else {
+                    return
+                }
+                if sessionStatus.state == .failed {
+                    fail(sessionStatus.error ?? "The server could not prepare this stream.")
+                    return
+                }
+                if let targetDuration = sessionStatus.targetDuration {
+                    hlsTargetDurationSeconds = Double(targetDuration)
+                }
+                if sessionStatus.state == .completed,
+                   duration > 0,
+                   currentTime + 1 >= duration {
+                    handleDidPlayToEnd()
+                    return
+                }
+                let producedThrough = sessionStatus.startSeconds + sessionStatus.producedSeconds
+                if sessionStatus.state != .completed,
+                   Self.shouldExtendStall(
+                       producedSeconds: producedThrough,
+                       lastProducedSeconds: lastStallProducedSeconds,
+                       extensions: stallExtensionCount
+                   ) {
+                    lastStallProducedSeconds = producedThrough
+                    stallExtensionCount += 1
+                    handleStall()
+                    return
+                }
+            } catch let error as APIError where error.isNotFound {
+                self.session = nil
+                fail("The playback session expired. Try again.")
+                return
+            } catch let error as APIError where error.statusCode == 502 {
+                fail(Self.playbackFailureMessage(for: error))
+                return
+            } catch {
+                // Fall through to the generic stall failure.
+            }
+        }
+
+        handleFatalItemError("Playback stalled. Check your connection and try again.")
     }
 
     private func handleDidPlayToEnd() {
@@ -1003,6 +1195,8 @@ public final class PlaybackController {
         hasEnded = true
         isPlaying = false
         isBuffering = false
+        pausedForKeepalive = false
+        stopSessionKeepalive()
         stopTicker()
         updateTimeRanges()
         stallTask?.cancel()
@@ -1058,6 +1252,16 @@ public final class PlaybackController {
             return
         }
         pause()
+    }
+
+    private static func playbackFailureMessage(for error: APIError) -> String {
+        guard error.statusCode == 502 else { return error.localizedDescription }
+        if case let .http(_, _, message, _, _) = error,
+           let message,
+           !message.isEmpty {
+            return message
+        }
+        return "The server could not transcode this stream. Try again later."
     }
 
     private func resolvedURL(_ url: URL) -> URL {
