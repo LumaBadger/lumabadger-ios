@@ -361,6 +361,7 @@ public final class PlaybackController {
             do {
                 let initialStatus = try await client.playbackSessionStatus(sessionID: sessionID)
                 if initialStatus.state == .failed {
+                    discardFailedSession()
                     status = .failed(
                         initialStatus.error ?? "The server could not prepare this stream."
                     )
@@ -588,6 +589,7 @@ public final class PlaybackController {
             switch status.state {
             case .failed:
                 resumePreparation = nil
+                discardFailedSession()
                 fail(status.error ?? "The server could not prepare this stream.")
                 return
             case .starting, .transcoding, .completed:
@@ -686,6 +688,13 @@ public final class PlaybackController {
 
     public func start(from seconds: Double = 0) {
         guard status == .ready else { return }
+        resumeWaitMessage = nil
+        let hadResumePreparation = resumePreparation != nil
+        resumeGeneration += 1
+        resumePreparation = nil
+        if hadResumePreparation {
+            reattachFreshItemAtStart()
+        }
         pausedForKeepalive = false
         stopSessionKeepalive()
         stallExtensionCount = 0
@@ -761,6 +770,10 @@ public final class PlaybackController {
 
     public func seek(to seconds: Double) {
         guard status == .ready else { return }
+        resumeWaitMessage = nil
+        if resumePreparation != nil {
+            cancelResumePreparation()
+        }
         let limit = session?.mode == .hls ? scrubbableRange : seekableTimeRange
         currentTime = Self.clampedSeekTime(seconds, duration: duration, seekableRange: limit)
         let tolerance = CMTime(seconds: 0.25, preferredTimescale: 600)
@@ -893,6 +906,7 @@ public final class PlaybackController {
                     }
                     if status.state == .failed {
                         self.stopSessionKeepalive()
+                        self.discardFailedSession()
                         self.fail(
                             status.error ?? "The server could not prepare this stream."
                         )
@@ -1085,6 +1099,17 @@ public final class PlaybackController {
         player.replaceCurrentItem(with: nil)
     }
 
+    /// Ends a session that the server marked failed so Retry builds a new one
+    /// instead of polling or reusing a terminal session.
+    private func discardFailedSession() {
+        guard let failedSession = session else { return }
+        session = nil
+        guard let sessionID = failedSession.sessionID, let api = client else { return }
+        Task {
+            try? await api.endPlaybackSession(sessionID: sessionID)
+        }
+    }
+
     private func fail(_ message: String) {
         guard status == .ready || status == .loading else { return }
         resumeGeneration += 1
@@ -1151,6 +1176,7 @@ public final class PlaybackController {
                     return
                 }
                 if sessionStatus.state == .failed {
+                    discardFailedSession()
                     fail(sessionStatus.error ?? "The server could not prepare this stream.")
                     return
                 }

@@ -522,24 +522,41 @@ final class PlaybackControllerTests: XCTestCase {
             configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
             session: session
         )
+        let createAttempts = LockedAttempts()
 
         PlayerMockURLProtocol.handler = { request in
             let url = request.url!
+            if request.httpMethod == "DELETE" {
+                return (
+                    HTTPURLResponse(url: url, statusCode: 204, httpVersion: nil, headerFields: nil)!,
+                    Data()
+                )
+            }
             let body: String
             if url.path.hasSuffix("/playback/session") {
+                let attempt = createAttempts.increment()
+                let sessionID = "session-\(attempt)"
                 body = """
-                {"mode":"hls","session_id":"session-1",\
+                {"mode":"hls","session_id":"\(sessionID)",\
                 "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
                 "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
                 "start_seconds":0,"duration_seconds":600,"resume_position_seconds":0,\
                 "subtitle_tracks":[]}
                 """
             } else if url.path.hasPrefix("/api/v1/playback/") {
-                body = """
-                {"session_id":"session-1","state":"failed","start_seconds":0,\
-                "produced_seconds":0.0,"target_duration":4,"endlist":false,\
-                "expires_in_seconds":10.0,"error":"Encoder crashed"}
-                """
+                if url.path.hasSuffix("session-1") {
+                    body = """
+                    {"session_id":"session-1","state":"failed","start_seconds":0,\
+                    "produced_seconds":0.0,"target_duration":4,"endlist":false,\
+                    "expires_in_seconds":10.0,"error":"Encoder crashed"}
+                    """
+                } else {
+                    body = """
+                    {"session_id":"session-2","state":"completed","start_seconds":0,\
+                    "produced_seconds":0.0,"target_duration":4,"endlist":true,\
+                    "expires_in_seconds":10.0,"error":null}
+                    """
+                }
             } else if url.path.contains("/media/") {
                 body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
             } else {
@@ -561,6 +578,11 @@ final class PlaybackControllerTests: XCTestCase {
             return XCTFail("Expected the initial transcode failure to surface")
         }
         XCTAssertEqual(message, "Encoder crashed")
+
+        await controller.retry()
+
+        XCTAssertEqual(controller.status, .ready)
+        XCTAssertEqual(createAttempts.value, 2)
     }
 
     func testPrepareSurfacesInitialTranscoding502() async {
@@ -728,6 +750,55 @@ final class ResumeStartTests: XCTestCase {
         controller.play()
 
         XCTAssertEqual(controller.currentTime, 0, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testStartClearsExpiredResumeMessage() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            let body: String
+            if url.path.hasSuffix("/playback/session") {
+                body = """
+                {"mode":"hls","session_id":"session-1",\
+                "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
+                "start_seconds":0,"duration_seconds":600,"resume_position_seconds":132,\
+                "subtitle_tracks":[]}
+                """
+            } else if url.path.contains("/media/") {
+                body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
+            } else {
+                body = #"{"items":[]}"#
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(body.utf8))
+        }
+
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        controller.resumeWaitDeadline = 0
+        await controller.prepare()
+        XCTAssertEqual(controller.suggestedStart, 132)
+
+        await controller.resumePlayback()
+        XCTAssertNotNil(controller.resumeWaitMessage)
+        XCTAssertNil(controller.resumePreparation)
+
+        controller.start(from: 0)
+
+        XCTAssertNil(controller.resumeWaitMessage)
     }
 }
 
