@@ -2,7 +2,7 @@ import XCTest
 import AVFoundation
 import OpenVideoCore
 import OpenVideoNetwork
-import OpenVideoPlayer
+@testable import OpenVideoPlayer
 
 @MainActor
 final class PlaybackControllerTests: XCTestCase {
@@ -24,6 +24,19 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertNil(controller.suggestedStart)
         XCTAssertEqual(controller.gravity, .resizeAspect)
         XCTAssertTrue(controller.subtitles.isEmpty)
+    }
+
+    func testStallWatchdogUsesDefaultWithoutTargetDuration() {
+        XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: nil), 30)
+        XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: 0), 30)
+        XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: .infinity), 30)
+    }
+
+    func testStallWatchdogExceedsTargetDuration() {
+        XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: 4), 30)
+        XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: 10), 30)
+        XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: 20), 40)
+        XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: 45), 90)
     }
 
     func testTransportIsIgnoredBeforePreparation() {

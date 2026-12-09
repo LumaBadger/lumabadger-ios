@@ -64,9 +64,18 @@ public final class PlaybackController {
     private var notificationObservers: [NSObjectProtocol] = []
     private var stallTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
+    private var targetDurationTask: Task<Void, Never>?
+    private var hlsTargetDurationSeconds: Double?
     private var isReusingSession = false
 
-    private static let stallWatchdogSeconds = 30
+    private static let defaultStallWatchdogSeconds = 30.0
+
+    static func stallWatchdogSeconds(for targetDuration: Double?) -> Double {
+        guard let targetDuration, targetDuration.isFinite, targetDuration > 0 else {
+            return defaultStallWatchdogSeconds
+        }
+        return max(defaultStallWatchdogSeconds, targetDuration * 2)
+    }
 
     public init(
         mediaID: String,
@@ -153,6 +162,7 @@ public final class PlaybackController {
 
         let details = await detailsValue
         self.session = session
+        resetTargetDuration()
         duration = session.durationSeconds ?? details?.durationSeconds ?? 0
         videoAspectRatio = details?.displayAspectRatio
         subtitles = session.subtitles.isEmpty
@@ -180,6 +190,34 @@ public final class PlaybackController {
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
         observe(item)
+    }
+
+    private func refreshTargetDurationIfNeeded() {
+        guard hlsTargetDurationSeconds == nil,
+              targetDurationTask == nil,
+              let client,
+              let session,
+              session.mode == .hls else {
+            return
+        }
+        let url = session.url
+        let sessionID = session.sessionID
+        targetDurationTask = Task { [weak self] in
+            let duration = await client.hlsTargetDuration(for: url)
+            guard !Task.isCancelled, let self else { return }
+            guard self.session?.sessionID == sessionID, self.session?.url == url else { return }
+            self.targetDurationTask = nil
+            self.hlsTargetDurationSeconds = duration
+            if duration != nil, self.stallTask != nil {
+                self.handleStall()
+            }
+        }
+    }
+
+    private func resetTargetDuration() {
+        targetDurationTask?.cancel()
+        targetDurationTask = nil
+        hlsTargetDurationSeconds = nil
     }
 
     /// Reattaches to the live session when possible so a retry resumes at the
@@ -210,6 +248,7 @@ public final class PlaybackController {
     private func rebuildSession(resumingAt resume: Double) async {
         isReusingSession = false
         let previousSession = session
+        resetTargetDuration()
         teardownItem()
         session = nil
         status = .idle
@@ -335,6 +374,7 @@ public final class PlaybackController {
         stopTicker()
         stallTask?.cancel()
         stallTask = nil
+        resetTargetDuration()
         player.pause()
         teardownItem()
         nowPlaying.deactivate()
@@ -568,10 +608,12 @@ public final class PlaybackController {
 
     private func handleStall() {
         guard status == .ready, !hasEnded else { return }
+        refreshTargetDurationIfNeeded()
+        let timeout = Self.stallWatchdogSeconds(for: hlsTargetDurationSeconds)
         isBuffering = true
         stallTask?.cancel()
         stallTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.stallWatchdogSeconds))
+            try? await Task.sleep(for: .seconds(timeout))
             guard !Task.isCancelled, let self else { return }
             guard self.status == .ready,
                   self.player.timeControlStatus != .playing,

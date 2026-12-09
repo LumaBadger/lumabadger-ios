@@ -782,6 +782,75 @@ final class APIClientTests: XCTestCase {
         )
     }
 
+    func testHLSTargetDurationReadsMediaPlaylist() async {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/stream/v1/media.m3u8")
+            XCTAssertEqual(
+                request.value(forHTTPHeaderField: "Authorization"),
+                "Bearer secret-token"
+            )
+            return self.response(
+                for: request,
+                json: """
+                #EXTM3U
+                #EXT-X-VERSION:3
+                #EXT-X-TARGETDURATION:10
+                #EXTINF:4.0,
+                segment0.ts
+                #EXT-X-ENDLIST
+                """
+            )
+        }
+
+        let url = URL(string: "http://127.0.0.1:8080/stream/v1/media.m3u8")!
+        let duration = await makeClient().hlsTargetDuration(for: url)
+        XCTAssertEqual(duration, 10)
+    }
+
+    func testHLSTargetDurationFollowsMasterPlaylistVariant() async {
+        MockURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/stream/v1/master.m3u8":
+                return self.response(
+                    for: request,
+                    json: """
+                    #EXTM3U
+                    #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720
+                    media.m3u8
+                    """
+                )
+            case "/stream/v1/media.m3u8":
+                return self.response(
+                    for: request,
+                    json: """
+                    #EXTM3U
+                    #EXT-X-TARGETDURATION:12
+                    #EXTINF:4.0,
+                    segment0.ts
+                    """
+                )
+            default:
+                XCTFail("Unexpected playlist request: \(request.url?.absoluteString ?? "nil")")
+                return self.response(for: request, status: 404, json: "{}")
+            }
+        }
+
+        let url = URL(string: "http://127.0.0.1:8080/stream/v1/master.m3u8")!
+        let duration = await makeClient().hlsTargetDuration(for: url)
+        XCTAssertEqual(duration, 12)
+    }
+
+    func testHLSTargetDurationReturnsNilWhenPlaylistCannotBeRead() async {
+        MockURLProtocol.handler = { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+
+        let url = URL(string: "http://127.0.0.1:8080/stream/v1/media.m3u8")!
+        let duration = await makeClient().hlsTargetDuration(for: url)
+        XCTAssertNil(duration)
+    }
+
     func testMediaDetailsDecodesProbeStreams() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "GET")

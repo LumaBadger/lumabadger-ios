@@ -271,6 +271,65 @@ public struct OpenVideoAPIClient: Sendable {
         _ = try await sendWithoutContent(request)
     }
 
+    /// Reads `#EXT-X-TARGETDURATION` from an HLS media playlist. Master
+    /// playlists are followed through their first advertised variant.
+    /// Returns nil when the playlist is unavailable or does not declare one.
+    public func hlsTargetDuration(for playlistURL: URL) async -> Double? {
+        var url = playlistURL
+        for _ in 0..<2 {
+            guard let playlist = try? await fetchPlaylist(at: url) else { return nil }
+            if let duration = Self.targetDuration(inHLSPlaylist: playlist) {
+                return duration
+            }
+            guard let variant = Self.firstVariantURL(inHLSPlaylist: playlist, relativeTo: url) else {
+                return nil
+            }
+            url = variant
+        }
+        return nil
+    }
+
+    private func fetchPlaylist(at url: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue(
+            "application/vnd.apple.mpegurl, application/x-mpegURL, */*",
+            forHTTPHeaderField: "Accept"
+        )
+        if let token = configuration.token, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, _) = try await perform(request)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func targetDuration(inHLSPlaylist playlist: String) -> Double? {
+        let prefix = "#EXT-X-TARGETDURATION:"
+        for rawLine in playlist.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix(prefix) else { continue }
+            let value = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+            guard let seconds = Double(value), seconds.isFinite, seconds > 0 else { continue }
+            return seconds
+        }
+        return nil
+    }
+
+    private static func firstVariantURL(inHLSPlaylist playlist: String, relativeTo baseURL: URL) -> URL? {
+        var expectsVariant = false
+        for rawLine in playlist.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            if line.hasPrefix("#EXT-X-STREAM-INF:") {
+                expectsVariant = true
+                continue
+            }
+            guard expectsVariant, !line.hasPrefix("#") else { continue }
+            return URL(string: line, relativeTo: baseURL)?.absoluteURL
+        }
+        return nil
+    }
+
     @discardableResult
     public func updateHistory(
         mediaID: String,
