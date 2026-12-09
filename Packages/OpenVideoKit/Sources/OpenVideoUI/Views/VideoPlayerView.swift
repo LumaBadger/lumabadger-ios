@@ -246,12 +246,14 @@ public struct VideoPlayerView: View {
             VStack(spacing: 10) {
                 HStack {
                     Text(MediaFormatting.duration(isScrubbing ? scrubPosition : controller.currentTime))
-                    Slider(
+                    PlaybackScrubber(
                         value: Binding(
                             get: { isScrubbing ? scrubPosition : controller.currentTime },
                             set: { scrubPosition = $0 }
                         ),
-                        in: 0...max(controller.duration, 1),
+                        duration: controller.duration,
+                        seekableRange: controller.scrubbableRange,
+                        bufferedRange: controller.bufferedTimeRange,
                         onEditingChanged: { editing in
                             if editing {
                                 isScrubbing = true
@@ -263,7 +265,6 @@ public struct VideoPlayerView: View {
                             }
                         }
                     )
-                    .tint(.white)
                     Text(MediaFormatting.duration(controller.duration))
                 }
                 .font(.caption.monospacedDigit())

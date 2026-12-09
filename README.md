@@ -93,6 +93,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
   - Watched > 90%: Mark as completed.
 - **Heartbeat:** Sends a progress update ping (`PUT /api/v1/history/{media_id}`) every 15 seconds, when paused, and upon view dismissal. Updates are serialized so an older request cannot overwrite a newer pause position.
 - **Playback Resilience:** Fatal player-item errors and playback stalls surface a Retry action that recreates the item at the current position. End of playback is detected from AVPlayerItem notifications and offers Play Again instead of dismissing the screen. Playback activates the shared audio session (video and audio) and deactivates it when the player closes.
+- **Progressive HLS Seeking:** During an HLS session that is still being produced, the scrubber is bounded to `AVPlayerItem.seekableTimeRanges`, so seeking only targets segments already advertised by the event playlist. The locally buffered `loadedTimeRanges` are shown separately, all produced history remains seekable, and the full program duration stays visible. The seekable range expands as new segments arrive and unlocks fully when the playlist becomes VOD.
 - **Playback Negotiation:**
   1. Client sends `POST /api/v1/playback/session`.
   2. Server responds with mode (`direct` or `hls`), playback URL, a `subtitle_tracks` array (embedded and sidecar WebVTT tracks), and resume timestamp. Sidecar tracks use `/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`; embedded tracks use the probe stream index.

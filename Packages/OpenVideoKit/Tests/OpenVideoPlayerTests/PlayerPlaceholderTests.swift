@@ -39,6 +39,77 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertEqual(PlaybackController.stallWatchdogSeconds(for: 45), 90)
     }
 
+    func testSeekableRangeConvertsAndMergesContiguousCMTimeRanges() {
+        let ranges = [
+            CMTimeRange(
+                start: CMTime(seconds: 0, preferredTimescale: 600),
+                duration: CMTime(seconds: 4, preferredTimescale: 600)
+            ),
+            CMTimeRange(
+                start: CMTime(seconds: 4, preferredTimescale: 600),
+                duration: CMTime(seconds: 4, preferredTimescale: 600)
+            )
+        ]
+        XCTAssertEqual(PlaybackController.mergedTimeRange(from: ranges), 0...8)
+    }
+
+    func testSeekableRangeIgnoresEmptyAndNegativeCMTimeRanges() {
+        let ranges = [
+            CMTimeRange(start: .zero, duration: .zero),
+            CMTimeRange(
+                start: CMTime(seconds: -4, preferredTimescale: 600),
+                duration: CMTime(seconds: 4, preferredTimescale: 600)
+            )
+        ]
+        XCTAssertNil(PlaybackController.mergedTimeRange(from: ranges))
+    }
+
+    func testScrubbableRangeTracksProducedEdge() {
+        XCTAssertEqual(
+            PlaybackController.scrubbableRange(seekable: 0...120, duration: 600),
+            0...120
+        )
+        XCTAssertEqual(
+            PlaybackController.scrubbableRange(seekable: nil, duration: 600),
+            0...600
+        )
+        XCTAssertEqual(
+            PlaybackController.scrubbableRange(seekable: 0...700, duration: 600),
+            0...600
+        )
+        XCTAssertEqual(
+            PlaybackController.scrubbableRange(seekable: 0...0, duration: 0),
+            0...1
+        )
+    }
+
+    func testSeekClampsToProducedEdgeAndDuration() {
+        XCTAssertEqual(
+            PlaybackController.clampedSeekTime(300, duration: 600, seekableRange: 0...120),
+            120
+        )
+        XCTAssertEqual(
+            PlaybackController.clampedSeekTime(60, duration: 600, seekableRange: 0...120),
+            60
+        )
+        XCTAssertEqual(
+            PlaybackController.clampedSeekTime(-5, duration: 600, seekableRange: 0...120),
+            0
+        )
+        XCTAssertEqual(
+            PlaybackController.clampedSeekTime(900, duration: 600, seekableRange: nil),
+            600
+        )
+        XCTAssertEqual(
+            PlaybackController.clampedSeekTime(300, duration: 0, seekableRange: 0...120),
+            120
+        )
+        XCTAssertEqual(
+            PlaybackController.clampedSeekTime(30, duration: 600, seekableRange: 0...0),
+            0
+        )
+    }
+
     func testTransportIsIgnoredBeforePreparation() {
         let controller = makeController(quality: "720p")
         controller.start(from: 120)

@@ -115,12 +115,14 @@ public struct AudioPlayerView: View {
                 .foregroundStyle(.white)
 
                 VStack(spacing: 6) {
-                    Slider(
+                    PlaybackScrubber(
                         value: Binding(
                             get: { isScrubbing ? scrubPosition : controller.currentTime },
                             set: { scrubPosition = $0 }
                         ),
-                        in: 0...max(controller.duration, 1),
+                        duration: controller.duration,
+                        seekableRange: controller.scrubbableRange,
+                        bufferedRange: controller.bufferedTimeRange,
                         onEditingChanged: { editing in
                             if editing {
                                 isScrubbing = true
@@ -131,7 +133,6 @@ public struct AudioPlayerView: View {
                             }
                         }
                     )
-                    .tint(.white)
                     HStack {
                         Text(MediaFormatting.duration(isScrubbing ? scrubPosition : controller.currentTime))
                         Spacer()

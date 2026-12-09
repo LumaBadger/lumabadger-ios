@@ -126,6 +126,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - Decode subtitle tracks from the playback session’s required `subtitle_tracks` array. Use each track’s advertised `url` verbatim so sidecar tracks (`/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`) and embedded tracks both work; resolve relative URLs against the server base URL. Do not rebuild sidecar URLs from stream indices, and do not add fallback keys the contract does not define.
 - Hide the captions control entirely when the playback session reports no subtitle tracks.
 - Do not expose an audio-track picker: the server does not support audio track selection, so AVPlayer’s exposed audible options must not be surfaced in the player UI.
+- During HLS playback of a session that is still being produced, bound scrubbing to `AVPlayerItem.seekableTimeRanges` (the segments advertised so far), show locally buffered `loadedTimeRanges` separately, and keep the full duration visible. Never issue a seek beyond the advertised end while transcoding is active; expand the range as segments arrive and unlock the full duration when the playlist becomes complete.
 
 ### 4.3 Background Audio & Now Playing
 

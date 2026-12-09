@@ -33,7 +33,26 @@ public final class PlaybackController {
     public private(set) var subtitleError: String?
     public private(set) var suggestedStart: Double?
     public private(set) var hasEnded = false
+    public private(set) var seekableTimeRange: ClosedRange<Double>?
+    public private(set) var bufferedTimeRange: ClosedRange<Double>?
     public var gravity: AVLayerVideoGravity = .resizeAspect
+
+    /// The portion of the program that AVFoundation can currently seek to.
+    /// During an in-progress HLS session this tracks the segments advertised
+    /// by the event playlist and expands as more segments are produced.
+    public var scrubbableRange: ClosedRange<Double> {
+        if seekableTimeRange == nil, session?.mode == .hls, !hasEnded {
+            let upper = max(0, min(currentTime, duration > 0 ? duration : currentTime))
+            return 0...upper
+        }
+        return Self.scrubbableRange(seekable: seekableTimeRange, duration: duration)
+    }
+
+    /// True when the program duration extends beyond the seekable range.
+    public var isSeekingLimited: Bool {
+        guard duration.isFinite, duration > 0 else { return false }
+        return scrubbableRange.upperBound + 0.5 < duration
+    }
 
     public var activeSubtitleText: String? {
         cues.last { $0.contains(currentTime) }?.text
@@ -75,6 +94,60 @@ public final class PlaybackController {
             return defaultStallWatchdogSeconds
         }
         return max(defaultStallWatchdogSeconds, targetDuration * 2)
+    }
+
+    static func scrubbableRange(
+        seekable: ClosedRange<Double>?,
+        duration: Double
+    ) -> ClosedRange<Double> {
+        let fallbackEnd = duration.isFinite && duration > 0 ? duration : 1
+        guard let seekable,
+              seekable.lowerBound.isFinite,
+              seekable.upperBound.isFinite else {
+            return 0...fallbackEnd
+        }
+        let lower = max(0, seekable.lowerBound)
+        var upper = max(lower, seekable.upperBound)
+        if duration.isFinite, duration > 0 {
+            upper = min(upper, duration)
+        }
+        guard upper > lower else { return 0...fallbackEnd }
+        return lower...upper
+    }
+
+    static func clampedSeekTime(
+        _ seconds: Double,
+        duration: Double,
+        seekableRange: ClosedRange<Double>?
+    ) -> Double {
+        guard seconds.isFinite else { return 0 }
+        let fallbackEnd = duration.isFinite && duration > 0 ? duration : max(seconds, 0)
+        var lower = 0.0
+        var upper = max(0, fallbackEnd)
+        if let seekableRange,
+           seekableRange.lowerBound.isFinite,
+           seekableRange.upperBound.isFinite {
+            lower = max(0, seekableRange.lowerBound)
+            upper = min(upper, seekableRange.upperBound)
+        }
+        if upper < lower { upper = lower }
+        return max(lower, min(seconds, upper))
+    }
+
+    static func mergedTimeRange(from timeRanges: [CMTimeRange]) -> ClosedRange<Double>? {
+        let ranges = timeRanges.compactMap { range -> ClosedRange<Double>? in
+            guard range.isValid else { return nil }
+            let start = range.start.seconds
+            let end = CMTimeRangeGetEnd(range).seconds
+            guard start.isFinite, end.isFinite, start >= 0, end > start else { return nil }
+            return start...end
+        }.sorted { $0.lowerBound < $1.lowerBound }
+
+        guard var merged = ranges.first else { return nil }
+        for range in ranges.dropFirst() where range.lowerBound <= merged.upperBound + 0.5 {
+            merged = merged.lowerBound...max(merged.upperBound, range.upperBound)
+        }
+        return merged
     }
 
     public init(
@@ -344,8 +417,8 @@ public final class PlaybackController {
 
     public func seek(to seconds: Double) {
         guard status == .ready else { return }
-        let upperBound = duration > 0 ? duration : seconds
-        currentTime = max(0, min(seconds, upperBound))
+        let limit = session?.mode == .hls ? scrubbableRange : seekableTimeRange
+        currentTime = Self.clampedSeekTime(seconds, duration: duration, seekableRange: limit)
         let tolerance = CMTime(seconds: 0.25, preferredTimescale: 600)
         player.seek(
             to: CMTime(seconds: currentTime, preferredTimescale: 600),
@@ -453,6 +526,7 @@ public final class PlaybackController {
             return
         }
         updateCurrentTime()
+        updateTimeRanges()
         isPlaying = player.timeControlStatus == .playing
         isBuffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
 
@@ -486,6 +560,20 @@ public final class PlaybackController {
         if seconds.isFinite {
             currentTime = max(0, seconds)
         }
+    }
+
+    private func updateTimeRanges() {
+        guard let item = player.currentItem else {
+            seekableTimeRange = nil
+            bufferedTimeRange = nil
+            return
+        }
+        seekableTimeRange = Self.mergedTimeRange(
+            from: item.seekableTimeRanges.map(\.timeRangeValue)
+        )
+        bufferedTimeRange = Self.mergedTimeRange(
+            from: item.loadedTimeRanges.map(\.timeRangeValue)
+        )
     }
 
     private func sendHeartbeat() {
@@ -573,6 +661,8 @@ public final class PlaybackController {
     private func teardownItem() {
         teardownObservers()
         itemGeneration += 1
+        seekableTimeRange = nil
+        bufferedTimeRange = nil
         player.replaceCurrentItem(with: nil)
     }
 
@@ -630,6 +720,7 @@ public final class PlaybackController {
         isPlaying = false
         isBuffering = false
         stopTicker()
+        updateTimeRanges()
         stallTask?.cancel()
         stallTask = nil
         if duration <= 0, let seconds = player.currentItem?.duration.seconds,
