@@ -107,9 +107,9 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 
 ## 6. Offline Downloads & Server Conversion
 
-- **Direct downloads:** When AVFoundation can play the source container, the client downloads the server's original file.
+- **Direct downloads:** With Conversion Quality set to Original, when AVFoundation can play the source container, the client downloads the server's original file.
 - **Server conversion:** When the source is not playable locally (for example MKV, AVI, or WMV), the client asks the server to convert it if the server advertises `download_jobs` with `capability_version >= 4`. Otherwise the item is shown as "Not Available Offline."
-- **Conversion quality:** A separate Conversion Quality setting defaults to Original and appears only when the server supports `download_jobs`. Original lets the server choose (remuxing when possible), High requests `high`, Medium requests `medium`, and Low requests `low`. The playback Streaming Quality setting is independent. The requested quality is saved with each job so retries reuse it.
+- **Conversion quality:** A separate Conversion Quality setting defaults to Original. Explicit 480p, 720p, and 1080p choices appear only when the server advertises `download_quality_renditions` with `capability_version >= 6`; older servers show Original only. A selected height is a maximum: the server scales larger sources down, may remux or copy smaller compatible sources, and never upscales. An explicit quality applies to all new video downloads, including files AVFoundation could otherwise play, and those downloads use the server's download-job path. Audio and images ignore the setting. The playback Streaming Quality setting is independent. The requested quality is saved with each job so retries reuse it.
 - **Job lifecycle:** `POST /api/v1/downloads` creates a job or reuses a ready one. The client polls `GET /api/v1/downloads/{job_id}` every 2 seconds, backing off to 10 seconds, through `queued`, `converting`, `ready`, `failed`, `canceled`, and `expired`.
 - **Artifact transfer:** Once ready, the client downloads `GET /api/v1/downloads/{job_id}/file`, resumes with Range requests when possible, verifies the reported size, moves the artifact into Application Support/Downloads, and sends `POST /api/v1/downloads/{job_id}/acknowledge`.
 - **Cleanup and retries:** Canceling or deleting a job calls `DELETE /api/v1/downloads/{job_id}`. A `410` or expired job is marked failed and offers a fresh conversion; `409` returns to polling; `416` restarts the transfer.
@@ -144,8 +144,8 @@ TabView
 ├── Tab 2: "Downloads"
 │   └── Offline media manager (conversion progress, storage usage, play, delete)
 └── Tab 3: "Settings"
-    ├── Streaming quality preferences (Original, 1080p, 720p)
-    ├── Conversion quality (Original, High, Medium, Low) when supported
+    ├── Streaming quality preferences (Original, 1080p, 720p; Original-only when unsupported)
+    ├── Conversion quality (Original, 1080p, 720p, 480p) when explicit renditions are supported
     ├── Connection details and saved connection addresses
     ├── Saved servers and cache management
     ├── Clear watch history
@@ -162,13 +162,13 @@ TabView
 - **Identity before token:** Before sending the saved pairing token to any address, the client probes the server's unauthenticated server-info payload and compares its stable `serverId`. A mismatch rejects that candidate. A `401` from the paired API marks the server as needing re-pairing; the client never silently downgrades HTTPS to HTTP.
 - **Refresh without polling:** When the app becomes active, the network path changes, or a connection attempt fails, the client re-resolves the saved Bonjour service and merges any new LAN addresses whose `serverId` matches. It does not run arbitrary periodic background polling; iOS does not guarantee it.
 - **Settings management:** Connection Addresses lets the user select, add, edit, or remove a saved address without re-pairing. Changing the active address reconnects through the normal identity-checked flow, so the existing pairing token remains valid.
-- **Server endpoint contract:** The full wire contract is [`contracts/openapi.yaml`](contracts/openapi.yaml) (currently v11.1.0), with implementation status in [`contracts/implementation-status.md`](contracts/implementation-status.md). Bonjour TXT advertises only `server_id`, `version`, and `requires_auth`; endpoint URLs must never be exposed on an unauthenticated route. After pairing, the client refreshes candidates from authenticated `GET /api/v1/server/endpoints`, which returns `{"server_id":"...","endpoints":[{"url":"...","kind":"external|bonjour|lan","label":"..."}]}`. The client verifies `server_id` before sending any bearer token and tries the returned URLs in order. HTTP 404 means “no advertised endpoints,” not an error; other failures fall back to the Bonjour host/port, manual address, or last known candidate.
+- **Server endpoint contract:** The full wire contract is [`contracts/openapi.yaml`](contracts/openapi.yaml) (currently v11.2.0), with implementation status in [`contracts/implementation-status.md`](contracts/implementation-status.md). Bonjour TXT advertises only `server_id`, `version`, and `requires_auth`; endpoint URLs must never be exposed on an unauthenticated route. After pairing, the client refreshes candidates from authenticated `GET /api/v1/server/endpoints`, which returns `{"server_id":"...","endpoints":[{"url":"...","kind":"external|bonjour|lan","label":"..."}]}`. The client verifies `server_id` before sending any bearer token and tries the returned URLs in order. HTTP 404 means “no advertised endpoints,” not an error; other failures fall back to the Bonjour host/port, manual address, or last known candidate.
 
 ---
 
 ## 10. API Contract
 
-The server owns the canonical wire contract at [`contracts/openapi.yaml`](contracts/openapi.yaml). The iOS client implements that contract; it does not define or extend the API locally. The currently implemented version is **v11.1.0**.
+The server owns the canonical wire contract at [`contracts/openapi.yaml`](contracts/openapi.yaml). The iOS client implements that contract; it does not define or extend the API locally. The currently implemented version is **v11.2.0**.
 
 - [`contracts/CHANGELOG.md`](contracts/CHANGELOG.md) lists contract versions and breaking changes.
 - [`contracts/gap-report.md`](contracts/gap-report.md) maps every operation, schema, enum, shared parameter, and error response to the Swift code.

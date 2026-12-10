@@ -1,13 +1,13 @@
-# OpenVideo iOS Gap Report — API Contract v11.1.0
+# OpenVideo iOS Gap Report — API Contract v11.2.0
 
-Audit date: 2026-12-09
-Contract: `contracts/openapi.yaml` v11.1.0
+Audit date: 2026-12-10
+Contract: `contracts/openapi.yaml` v11.2.0
 Changelog reviewed: `contracts/CHANGELOG.md`
 Scope: all 34 operations, 30 component schemas, shared parameters, enums, request bodies, response bodies, and error responses.
 
 ## Result
 
-No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items remain. Contract v11.1.0 adds HLS playback session status polling through `GET /api/v1/playback/{session_id}` and the `PlaybackSessionStatus` schema. The Swift client decodes all status fields, preserves `Retry-After` on HTTP errors, and uses status polling for the initial HLS failure check, detached resume preparation, paused-session keepalive, and stall diagnosis. Contract v11.0.2 resolved D2 by making `BrowseListing.limit` a required non-null integer; D1 remains a valid OpenAPI modeling note with no server-side fix required.
+No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items remain. Contract v11.2.0 replaces the shared `low|medium|high` quality values with explicit `480p|720p|1080p`, makes an explicit download quality a maximum output height without upscaling, keeps `GET /api/v1/media/{id}/download` Original-only, and advertises `download_quality_renditions` under `capability_version: 6`. The Swift client gates explicit streaming quality on v6 and `quality_selection`, gates explicit download renditions on v6, `download_jobs`, and `download_quality_renditions`, routes non-Original video downloads through `POST /api/v1/downloads`, and migrates persisted `high|medium|low` values to internal `p1080|p720|p480` values. Contract v11.0.2 resolved D2 by making `BrowseListing.limit` a required non-null integer; D1 remains a valid OpenAPI modeling note with no server-side fix required.
 
 The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.convertToSnakeCase`, and every custom `CodingKeys` declaration uses the converted camel-case keys. Datetimes use a custom ISO-8601 decoder that accepts timestamps with or without fractional seconds. Unknown enum values fail only where the contract marks the enum closed.
 
@@ -15,7 +15,11 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 
 | Change | Previous | Current |
 |---|---|---|
-| Contract version | v11.0.2 | v11.1.0 |
+| Contract version (v11.1.0 report) | v11.0.2 | v11.1.0 |
+| Contract version (this report) | v11.1.0 | v11.2.0 |
+| Quality enum | `low`/`medium`/`high` | `480p`/`720p`/`1080p`, with no aliases |
+| Download rendition behavior | Quality reused the conversion presets | Quality is a maximum output height; compatible sources may copy or remux, larger sources are scaled down, and nothing is upscaled |
+| Download capability | `download_jobs` only | v6 adds `download_quality_renditions`; non-Original downloads use `POST /api/v1/downloads` while the direct download route stays Original-only |
 | Playback session status | No status endpoint | `GET /api/v1/playback/{session_id}` with `PlaybackSessionStatus` |
 | `PlaybackSessionStatus` | Not present | Required `session_id`, closed `state`, `start_seconds`, `produced_seconds`, `target_duration`, `endlist`, `expires_in_seconds`, nullable `error` |
 | HLS resume behavior | Seek within the advertised range only | Strategy A seek when already seekable; strategy B detach and poll status until `start_seconds + produced_seconds` reaches the target; paused sessions keep alive with status polling |
@@ -96,7 +100,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `BrowseItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:159` | Required nullable `size_bytes` and `modified_at`; closed kind enum with `.other` fallback is not used for unknown wire values. |
 | `BrowseListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:21` | All required keys enforced; `limit` is a required non-null `Int` with initializer default `200`. |
 | `ClientCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:69` | Required codec/container arrays encoded with request. |
-| `Quality` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:28` | Wire values `low`, `medium`, `high`; local `.original` omits the request field as documented. |
+| `Quality` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:28` | Wire values `480p`, `720p`, `1080p`; local `.original` omits the request field and persisted values use internal `p480`/`p720`/`p1080`. |
 | `DeviceInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PairedDevice.swift:4` | Required `id`, `device_name`, Unix `paired_at`, `last_seen_at`. |
 | `DirectPlaybackResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:6` | Direct fields required and decoded; mode envelope handles the spec union; see deviation D1. |
 | `DownloadCreateRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:98` | Required `media_id`; optional `quality` omitted for Original; optional `client_capabilities`. |
@@ -112,7 +116,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `PinResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:197` | `pin`, `expires_at`, `expires_in`. |
 | `PlaybackProgressResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:77` | Required media/progress fields. |
 | `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:225` | Position and duration encoded with snake-case conversion. |
-| `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` | Required `media_id`, `start_seconds`; optional `quality` and `client_capabilities`. Capabilities are omitted when a streaming quality is selected so the server selects HLS; `low`, `medium`, and `high` map to 480p, 720p, and 1080p. |
+| `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` | Required `media_id`, `start_seconds`; optional `quality` and `client_capabilities`. Capabilities are omitted when a streaming quality is selected so the server selects HLS; `480p`, `720p`, and `1080p` are used only when the server advertises v6 plus `quality_selection`. |
 | `PlaybackSessionStatus` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` | Required `session_id`, closed `state` (`starting`, `transcoding`, `completed`, `failed`), `start_seconds`, `produced_seconds`, `target_duration`, `endlist`, `expires_in_seconds`, and nullable `error`. `produced_seconds` is relative to `start_seconds`; used for initial HLS checks, detached resume polling, paused-session keepalive, and stall diagnosis. |
 | `PlaybackSubtitleTrack` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:8` | Required nullable language/label/codec; required `id`, closed `kind`, `url`; unknown `kind` cannot occur under the closed spec enum. |
 | `ServerEndpoint` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:28` | Wire DTO at `ServerDTOs.swift:132`; URL, kind, and required label decoded. |
@@ -126,7 +130,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 |---|---|---|---|
 | `BrowseItem.kind` (`folder`, `video`, `audio`, `image`, `other`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:160` | Closed spec enum; `.other` is a real wire case. Unknown values fail decoding. |
 | `DownloadJobResponse.status` (`queued`, `converting`, `ready`, `failed`, `canceled`, `expired`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:4` | Spec marks closed; unknown values fail decoding, matching server persistence-error semantics. |
-| `Quality` (`low`, `medium`, `high`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:28` | Closed wire enum; local `.original` is not a wire value and omits the field. |
+| `Quality` (`480p`, `720p`, `1080p`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/DownloadJob.swift:28` | Closed wire enum; local `.original` is not a wire value and omits the field. Persisted raw values remain `p480`/`p720`/`p1080`. |
 | `ServerEndpoint.kind` (`external`, `bonjour`, `lan`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:4` | Wire subset supported; extra `manual`/`legacy` cases exist for locally saved candidates only. |
 | `PlaybackSubtitleTrack.kind` (`embedded`, `sidecar`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:9` | Closed spec enum; maps wire value to subtitle loading behavior. |
 | `PlaybackResponse.mode` (`direct`, `hls`) | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:3` | Discriminator decoded before mode-specific fields; closed spec enum. |

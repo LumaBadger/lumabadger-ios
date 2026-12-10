@@ -42,8 +42,10 @@ public struct DownloadsTabView: View {
                 } else if items.isEmpty {
                     EmptyStateView(
                         title: "No Downloads",
-                        message: app.supportsDownloadJobs
-                            ? "Use the download button on a media item to save it for offline playback. Formats this device cannot play are converted by your server first."
+                        message: app.supportsDownloadQualityRenditions
+                            ? "Use the download button on a media item to save it at the selected quality. Files above that height are scaled down; smaller files keep their source resolution."
+                            : app.supportsDownloadJobs
+                            ? "Use the download button on a media item to save it for offline playback. Playable files keep the original, and formats this device cannot play are converted by your server first."
                             : "Use the download button on a media item to save it for offline playback. Downloads keep the server's original file, so formats AVFoundation cannot open are not available offline.",
                         systemImage: "arrow.down.circle"
                     )
@@ -53,8 +55,10 @@ public struct DownloadsTabView: View {
                             storageSummary
                         } footer: {
                             Text(
-                                app.supportsDownloadJobs
-                                    ? "Your server converts media this device cannot play, then downloads the converted file."
+                                app.supportsDownloadQualityRenditions
+                                    ? "New video downloads use the selected Conversion Quality. Audio downloads keep their existing format."
+                                    : app.supportsDownloadJobs
+                                    ? "Playable files keep their original quality. Your server converts media this device cannot play, then downloads the converted file."
                                     : "Downloads keep the server's original file. Formats AVFoundation cannot open require server transcoding and are not available offline."
                             )
                         }

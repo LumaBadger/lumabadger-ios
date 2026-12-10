@@ -1,10 +1,12 @@
-# OpenVideo iOS Implementation Status — API Contract v11.1.0
+# OpenVideo iOS Implementation Status — API Contract v11.2.0
 
-Implemented contract version: **v11.1.0**
-Last verified: 2026-12-09
+Implemented contract version: **v11.2.0**
+Last verified: 2026-12-10
 Verification: `cd Packages/OpenVideoKit && swift test --disable-sandbox`
 
 All audited endpoints and schemas are implemented by the local Swift client.
+
+Capability gating: explicit streaming quality requires `capability_version >= 6` plus `quality_selection`; explicit download renditions require `capability_version >= 6` plus `download_quality_renditions` and `download_jobs`. Older servers show Original-only quality controls. Inside the client, `DownloadQuality` persists `p1080`/`p720`/`p480` and sends only the wire values `1080p`/`720p`/`480p`.
 
 ## Endpoints
 
