@@ -142,6 +142,7 @@ public final class AppEnvironment {
         deviceName: String? = nil
     ) {
         _ = Self.sharedURLCacheConfigured
+        DownloadQuality.migrateLegacyDefaults()
         self.repository = database.map(BookmarkRepository.init(database:))
         if let database {
             self.downloads = DownloadManager(database: database)

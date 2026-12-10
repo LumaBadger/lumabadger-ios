@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 import OpenVideoCore
 import OpenVideoUI
@@ -18,6 +19,32 @@ final class ConversionQualityTests: XCTestCase {
         XCTAssertEqual(
             DownloadQuality.allCases,
             [.original, .p1080, .p720, .p480]
+        )
+    }
+
+    func testLegacyConversionQualityDefaultsAreMigrated() throws {
+        let suite = "ConversionQualityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        for (legacy, expected) in [
+            ("high", DownloadQuality.p1080),
+            ("medium", DownloadQuality.p720),
+            ("low", DownloadQuality.p480)
+        ] {
+            defaults.set(legacy, forKey: DownloadQuality.conversionQualityDefaultsKey)
+            DownloadQuality.migrateLegacyDefaults(defaults)
+            XCTAssertEqual(
+                defaults.string(forKey: DownloadQuality.conversionQualityDefaultsKey),
+                expected.rawValue
+            )
+        }
+
+        defaults.set("original", forKey: DownloadQuality.conversionQualityDefaultsKey)
+        DownloadQuality.migrateLegacyDefaults(defaults)
+        XCTAssertEqual(
+            defaults.string(forKey: DownloadQuality.conversionQualityDefaultsKey),
+            "original"
         )
     }
 }

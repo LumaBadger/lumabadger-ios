@@ -112,6 +112,14 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v11_normalize_requested_quality") { db in
+            try db.execute(sql: """
+                UPDATE offline_media SET requested_quality = 'p1080' WHERE requested_quality = 'high';
+                UPDATE offline_media SET requested_quality = 'p720' WHERE requested_quality = 'medium';
+                UPDATE offline_media SET requested_quality = 'p480' WHERE requested_quality = 'low';
+                """)
+        }
+
         return migrator
     }
 }

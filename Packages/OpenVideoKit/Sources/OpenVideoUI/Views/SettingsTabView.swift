@@ -6,7 +6,7 @@ import OpenVideoStorage
 public struct SettingsTabView: View {
     @Environment(AppEnvironment.self) private var app
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
-    @AppStorage("conversionQuality") private var conversionQualityRawValue = DownloadQuality.original.rawValue
+    @AppStorage(DownloadQuality.conversionQualityDefaultsKey) private var conversionQualityRawValue = DownloadQuality.original.rawValue
     @AppStorage(DownloadManager.wifiOnlyDownloadsDefaultsKey) private var wifiOnlyDownloads = false
     @State private var showingPairing = false
     @State private var showingTips = false
@@ -97,15 +97,26 @@ public struct SettingsTabView: View {
 
                 if app.supportsDownloadJobs {
                     Section {
-                        Picker("Conversion Quality", selection: $conversionQualityRawValue) {
-                            ForEach(DownloadQuality.allCases) { quality in
-                                Text(quality.title).tag(quality.rawValue)
+                        if app.supportsDownloadQualityRenditions {
+                            Picker("Conversion Quality", selection: $conversionQualityRawValue) {
+                                ForEach(DownloadQuality.allCases) { quality in
+                                    Text(quality.title).tag(quality.rawValue)
+                                }
                             }
+                        } else {
+                            LabeledContent("Conversion Quality", value: "Original")
+                            Text("This server does not support explicit 480p, 720p, or 1080p downloads. Playable files download as the original, and only formats this device cannot play are converted.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                     } header: {
                         Text("Offline Downloads")
                     } footer: {
-                        Text("Used when the server converts an unsupported file for offline playback. Original keeps the source resolution.")
+                        if app.supportsDownloadQualityRenditions {
+                            Text("Applies to new video downloads. A selected height is a maximum: files above it are scaled down, while smaller files keep their source resolution.")
+                        } else {
+                            Text("Original downloads directly when possible. Unsupported formats are converted by the server at its source resolution.")
+                        }
                     }
                 }
 

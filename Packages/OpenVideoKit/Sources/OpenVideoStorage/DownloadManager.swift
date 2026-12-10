@@ -151,7 +151,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     // MARK: - Conversion jobs
 
-    /// Starts a server conversion for an asset that cannot be played locally.
+    /// Starts a server-side download job for a conversion or an explicit
+    /// rendition of an otherwise playable file.
     public func startConversion(item: MediaItem, quality: DownloadQuality? = nil) async {
         guard let client else {
             lastError = "Connect to your server before converting media."

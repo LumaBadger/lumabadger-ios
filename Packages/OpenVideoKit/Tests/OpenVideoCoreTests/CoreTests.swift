@@ -313,3 +313,86 @@ final class ServerEndpointSelectionTests: XCTestCase {
         XCTAssertEqual(ordered.map(\.kind), [.bonjour, .lan, .external])
     }
 }
+
+final class OfflineDownloadPlanTests: XCTestCase {
+    private let playableVideo = MediaItem(
+        id: "1",
+        name: "Movie.mp4",
+        path: "/Movie.mp4",
+        kind: .video
+    )
+
+    private let unsupportedVideo = MediaItem(
+        id: "2",
+        name: "Movie.mkv",
+        path: "/Movie.mkv",
+        kind: .video
+    )
+
+    func testPlayableVideoUsesRenditionWhenAvailable() {
+        let plan = OfflineDownloadPlan(
+            item: playableVideo,
+            requestedQuality: .p720,
+            supportsDownloadJobs: true,
+            supportsQualityRenditions: true
+        )
+        XCTAssertEqual(plan.action, .convert)
+        XCTAssertEqual(plan.quality, .p720)
+    }
+
+    func testPlayableVideoDownloadsOriginalWithoutRenditionSupport() {
+        let plan = OfflineDownloadPlan(
+            item: playableVideo,
+            requestedQuality: .p720,
+            supportsDownloadJobs: true,
+            supportsQualityRenditions: false
+        )
+        XCTAssertEqual(plan.action, .directDownload)
+        XCTAssertEqual(plan.quality, .original)
+    }
+
+    func testUnsupportedVideoConvertsAtRequestedQuality() {
+        let plan = OfflineDownloadPlan(
+            item: unsupportedVideo,
+            requestedQuality: .p480,
+            supportsDownloadJobs: true,
+            supportsQualityRenditions: true
+        )
+        XCTAssertEqual(plan.action, .convert)
+        XCTAssertEqual(plan.quality, .p480)
+    }
+
+    func testAudioIgnoresRenditionQuality() {
+        let native = MediaItem(id: "3", name: "Song.m4a", path: "/Song.m4a", kind: .audio)
+        let lossless = MediaItem(id: "4", name: "Song.flac", path: "/Song.flac", kind: .audio)
+
+        let direct = OfflineDownloadPlan(
+            item: native,
+            requestedQuality: .p1080,
+            supportsDownloadJobs: true,
+            supportsQualityRenditions: true
+        )
+        XCTAssertEqual(direct.action, .directDownload)
+        XCTAssertEqual(direct.quality, .original)
+
+        let converted = OfflineDownloadPlan(
+            item: lossless,
+            requestedQuality: .p1080,
+            supportsDownloadJobs: true,
+            supportsQualityRenditions: true
+        )
+        XCTAssertEqual(converted.action, .convert)
+        XCTAssertEqual(converted.quality, .original)
+    }
+
+    func testUnsupportedVideoWithoutJobsIsUnavailable() {
+        let plan = OfflineDownloadPlan(
+            item: unsupportedVideo,
+            requestedQuality: .original,
+            supportsDownloadJobs: false,
+            supportsQualityRenditions: false
+        )
+        XCTAssertEqual(plan.action, .unavailable)
+        XCTAssertEqual(plan.quality, .original)
+    }
+}

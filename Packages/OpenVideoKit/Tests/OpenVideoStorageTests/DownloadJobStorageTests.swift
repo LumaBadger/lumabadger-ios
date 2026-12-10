@@ -234,4 +234,26 @@ final class DownloadJobStorageTests: XCTestCase {
         )
         XCTAssertEqual(media.progress, 0.3, accuracy: 0.0001)
     }
+
+    func testLegacyRequestedQualityIsNormalized() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v10_add_bonjour_identity")
+        try queue.write { db in
+            for (id, quality) in [("a", "high"), ("b", "medium"), ("c", "low")] {
+                try db.execute(
+                    sql: """
+                        INSERT INTO offline_media
+                            (id, name, kind, state, updated_at, requested_quality)
+                        VALUES (?, ?, 'video', 'paused', 0, ?)
+                        """,
+                    arguments: [id, "Clip.mkv", quality]
+                )
+            }
+        }
+
+        let repository = OfflineMediaRepository(database: try AppDatabase(queue))
+        XCTAssertEqual(try repository.find(id: "a")?.requestedQuality, .p1080)
+        XCTAssertEqual(try repository.find(id: "b")?.requestedQuality, .p720)
+        XCTAssertEqual(try repository.find(id: "c")?.requestedQuality, .p480)
+    }
 }

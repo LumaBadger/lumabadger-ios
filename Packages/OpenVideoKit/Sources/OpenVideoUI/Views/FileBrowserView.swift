@@ -11,7 +11,7 @@ public struct FileBrowserView: View {
     @State private var viewingImage: MediaItem?
     @State private var downloadError: String?
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
-    @AppStorage("conversionQuality") private var conversionQualityRawValue = DownloadQuality.original.rawValue
+    @AppStorage(DownloadQuality.conversionQualityDefaultsKey) private var conversionQualityRawValue = DownloadQuality.original.rawValue
 
     private let client: OpenVideoAPIClient
 
@@ -252,16 +252,23 @@ public struct FileBrowserView: View {
         let pausedConversion = record?.jobID != nil && record?.state == .paused
         let pendingConversion = record?.jobID != nil && record?.state == .pending
         let supported = item.supportsOfflinePlayback
-        let canConvert = !supported && app.supportsDownloadJobs
+        let plan = OfflineDownloadPlan(
+            item: item,
+            requestedQuality: conversionQuality,
+            supportsDownloadJobs: app.supportsDownloadJobs,
+            supportsQualityRenditions: app.supportsDownloadQualityRenditions
+        )
+        let canConvert = plan.action == .convert
+        let renditionTitle = plan.quality == .original ? nil : "Download \(plan.quality.title)"
 
         Button {
             if downloaded || downloading { return }
             if converting {
                 downloadError = "\(item.name) is already being converted."
+            } else if canConvert {
+                startConversion(item, quality: plan.quality)
             } else if supported {
                 startDownload(item)
-            } else if canConvert {
-                startConversion(item)
             } else {
                 downloadError = "This server downloads the original file. "
                     + "\(item.name) is not in an AVFoundation-compatible container, so it cannot be played offline without server transcoding."
@@ -280,9 +287,9 @@ public struct FileBrowserView: View {
                                     ? "Resume Conversion"
                                     : pendingConversion
                                         ? "Download Converted"
-                                        : supported
-                                            ? "Download"
-                                            : canConvert ? "Convert & Download" : "Not Available Offline",
+                                        : canConvert
+                                            ? renditionTitle ?? "Convert & Download"
+                                            : supported ? "Download" : "Not Available Offline",
                 systemImage: downloaded
                     ? "checkmark.circle"
                     : converting
@@ -295,7 +302,9 @@ public struct FileBrowserView: View {
                                     ? "play.circle"
                                     : pendingConversion
                                         ? "arrow.down.circle"
-                                        : supported ? "arrow.down.circle" : "xmark.circle"
+                                        : canConvert
+                                            ? "arrow.triangle.2.circlepath"
+                                            : supported ? "arrow.down.circle" : "xmark.circle"
             )
         }
         .tint(downloaded ? .green : (supported || canConvert ? .blue : .orange))
@@ -306,7 +315,7 @@ public struct FileBrowserView: View {
         DownloadQuality(rawValue: conversionQualityRawValue) ?? .original
     }
 
-    private func startConversion(_ item: MediaItem) {
+    private func startConversion(_ item: MediaItem, quality: DownloadQuality) {
         guard let manager = app.downloads else {
             downloadError = "Offline storage is unavailable on this device."
             return
@@ -314,9 +323,9 @@ public struct FileBrowserView: View {
         Task {
             if let record = manager.record(for: item.id),
                record.serverStatus == DownloadJobStatus.ready.rawValue {
-                await manager.retryConversion(id: item.id, quality: conversionQuality)
+                await manager.retryConversion(id: item.id, quality: quality)
             } else {
-                await manager.startConversion(item: item, quality: conversionQuality)
+                await manager.startConversion(item: item, quality: quality)
             }
             if let message = manager.lastError {
                 downloadError = message
