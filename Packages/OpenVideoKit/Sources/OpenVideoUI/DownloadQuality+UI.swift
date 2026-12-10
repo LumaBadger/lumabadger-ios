@@ -6,9 +6,9 @@ extension DownloadQuality: Identifiable {
     public var title: String {
         switch self {
         case .original: "Original"
-        case .high: "1080p"
-        case .medium: "720p"
-        case .low: "480p"
+        case .p1080: "1080p"
+        case .p720: "720p"
+        case .p480: "480p"
         }
     }
 }

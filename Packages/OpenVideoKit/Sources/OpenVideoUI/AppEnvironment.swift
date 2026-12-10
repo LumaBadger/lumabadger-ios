@@ -198,6 +198,18 @@ public final class AppEnvironment {
         serverInfo?.supportsDownloadJobs ?? false
     }
 
+    /// Whether non-Original streaming qualities can use the v6 explicit
+    /// rendition values. Older servers stream the original file.
+    public var supportsExplicitStreamingQuality: Bool {
+        serverInfo?.supportsExplicitStreamingQuality ?? false
+    }
+
+    /// Whether the server can produce explicit download renditions in addition
+    /// to its existing conversion jobs.
+    public var supportsDownloadQualityRenditions: Bool {
+        serverInfo?.supportsDownloadQualityRenditions ?? false
+    }
+
     /// Increments when server-side watch history changes outside the History
     /// tab, so that tab can reload when the user returns to it.
     public func notifyHistoryChanged() {

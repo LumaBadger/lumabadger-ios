@@ -21,9 +21,9 @@ public enum StreamingQuality: String, CaseIterable, Identifiable, Sendable {
     public var serverValue: String? {
         switch self {
         case .original: return nil
-        case .p1080: return "high"
-        case .p720: return "medium"
-        case .p480: return "low"
+        case .p1080: return "1080p"
+        case .p720: return "720p"
+        case .p480: return "480p"
         }
     }
 }

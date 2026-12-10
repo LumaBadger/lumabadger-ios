@@ -53,6 +53,7 @@ public enum ServerCapability: String, Sendable {
     case imageBrowsing = "image_browsing"
     case downloads = "downloads"
     case downloadJobs = "download_jobs"
+    case downloadQualityRenditions = "download_quality_renditions"
     case subtitles = "subtitles"
 }
 
@@ -114,6 +115,19 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     public var supportsDownloadJobs: Bool {
         guard capabilityVersion >= 4 else { return false }
         return capabilities.contains(ServerCapability.downloadJobs.rawValue)
+    }
+
+    /// Explicit streaming renditions require the version-6 wire values and
+    /// the server's quality-selection capability.
+    public var supportsExplicitStreamingQuality: Bool {
+        capabilityVersion >= 6 && supports(.qualitySelection)
+    }
+
+    /// Download renditions require both download jobs and the explicit
+    /// `480p`/`720p`/`1080p` capability introduced in version 6.
+    public var supportsDownloadQualityRenditions: Bool {
+        guard capabilityVersion >= 6, supportsDownloadJobs else { return false }
+        return capabilities.contains(ServerCapability.downloadQualityRenditions.rawValue)
     }
 
     public func supports(_ capability: ServerCapability) -> Bool {

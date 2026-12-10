@@ -11,9 +11,9 @@ final class StreamingQualityTests: XCTestCase {
 
     func testServerValuesMatchSharedQualityEnum() {
         XCTAssertNil(StreamingQuality.original.serverValue)
-        XCTAssertEqual(StreamingQuality.p1080.serverValue, "high")
-        XCTAssertEqual(StreamingQuality.p720.serverValue, "medium")
-        XCTAssertEqual(StreamingQuality.p480.serverValue, "low")
+        XCTAssertEqual(StreamingQuality.p1080.serverValue, "1080p")
+        XCTAssertEqual(StreamingQuality.p720.serverValue, "720p")
+        XCTAssertEqual(StreamingQuality.p480.serverValue, "480p")
     }
 
     func testAllCasesAreOrderedFromHighestToLowest() {

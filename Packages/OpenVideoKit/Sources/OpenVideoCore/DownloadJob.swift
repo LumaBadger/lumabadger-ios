@@ -27,14 +27,19 @@ public enum DownloadJobStatus: String, Codable, Hashable, Sendable, CaseIterable
 /// The output quality requested for a server-side conversion.
 public enum DownloadQuality: String, Codable, Sendable, CaseIterable {
     case original
-    case high
-    case medium
-    case low
+    case p1080
+    case p720
+    case p480
 
     /// The value sent to the server. `nil` lets the server use the source
     /// quality (remuxing only when needed).
     public var serverValue: String? {
-        self == .original ? nil : rawValue
+        switch self {
+        case .original: return nil
+        case .p1080: return "1080p"
+        case .p720: return "720p"
+        case .p480: return "480p"
+        }
     }
 }
 

@@ -317,6 +317,55 @@ final class APIClientTests: XCTestCase {
         XCTAssertFalse(info.supports(.imageBrowsing))
     }
 
+    func testExplicitQualityCapabilitiesRequireVersion6() {
+        func server(version: Int, capabilities: [String]) -> ServerInfo {
+            ServerInfo(
+                serverID: "server-1",
+                name: "Server",
+                version: "1.0.0",
+                pairingRequired: false,
+                pairingAvailable: false,
+                capabilityVersion: version,
+                capabilities: capabilities
+            )
+        }
+
+        let version5 = server(
+            version: 5,
+            capabilities: [
+                "quality_selection",
+                "download_jobs",
+                "download_quality_renditions"
+            ]
+        )
+        XCTAssertFalse(version5.supportsExplicitStreamingQuality)
+        XCTAssertFalse(version5.supportsDownloadQualityRenditions)
+
+        let version6WithoutRenditions = server(
+            version: 6,
+            capabilities: ["quality_selection", "download_jobs"]
+        )
+        XCTAssertTrue(version6WithoutRenditions.supportsExplicitStreamingQuality)
+        XCTAssertFalse(version6WithoutRenditions.supportsDownloadQualityRenditions)
+
+        let version6 = server(
+            version: 6,
+            capabilities: [
+                "quality_selection",
+                "download_jobs",
+                "download_quality_renditions"
+            ]
+        )
+        XCTAssertTrue(version6.supportsExplicitStreamingQuality)
+        XCTAssertTrue(version6.supportsDownloadQualityRenditions)
+
+        let version6WithoutDownloadJobs = server(
+            version: 6,
+            capabilities: ["quality_selection", "download_quality_renditions"]
+        )
+        XCTAssertFalse(version6WithoutDownloadJobs.supportsDownloadQualityRenditions)
+    }
+
     func testServerEndpointsDecodeAndMapKinds() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "GET")

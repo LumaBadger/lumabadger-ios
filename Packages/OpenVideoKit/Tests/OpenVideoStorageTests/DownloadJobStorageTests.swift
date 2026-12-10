@@ -44,7 +44,7 @@ final class DownloadJobStorageTests: XCTestCase {
             errorCode: "SOME_CODE",
             acknowledged: true,
             artifactExtension: "mp4",
-            requestedQuality: .medium
+            requestedQuality: .p720
         )
         try repository.save(media)
 
@@ -56,7 +56,7 @@ final class DownloadJobStorageTests: XCTestCase {
         XCTAssertEqual(stored.errorCode, "SOME_CODE")
         XCTAssertTrue(stored.acknowledged)
         XCTAssertEqual(stored.artifactExtension, "mp4")
-        XCTAssertEqual(stored.requestedQuality, .medium)
+        XCTAssertEqual(stored.requestedQuality, .p720)
         XCTAssertEqual(stored.playbackExtension, "mp4")
         XCTAssertTrue(stored.supportsOfflinePlayback)
     }

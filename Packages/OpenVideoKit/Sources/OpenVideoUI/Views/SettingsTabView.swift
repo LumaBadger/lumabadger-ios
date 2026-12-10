@@ -81,7 +81,7 @@ public struct SettingsTabView: View {
                 }
 
                 Section("Playback") {
-                    if app.supports(.qualitySelection) {
+                    if app.supportsExplicitStreamingQuality {
                         Picker("Streaming Quality", selection: qualitySelection) {
                             ForEach(StreamingQuality.allCases) { quality in
                                 Text(quality.title).tag(quality.rawValue)
@@ -89,7 +89,7 @@ public struct SettingsTabView: View {
                         }
                     } else {
                         LabeledContent("Streaming Quality", value: "Original")
-                        Text("This server does not advertise quality selection, so it streams the original file.")
+                        Text("This server does not support explicit 480p, 720p, or 1080p streaming quality, so it streams the original file.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

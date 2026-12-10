@@ -30,7 +30,7 @@ public struct FileBrowserView: View {
     }
 
     private var requestedQuality: String? {
-        app.supports(.qualitySelection) ? quality.serverValue : nil
+        app.supportsExplicitStreamingQuality ? quality.serverValue : nil
     }
 
     private var playingVideo: Binding<MediaItem?> {

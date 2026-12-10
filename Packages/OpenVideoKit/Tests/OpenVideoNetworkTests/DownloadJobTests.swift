@@ -99,7 +99,7 @@ final class DownloadJobTests: XCTestCase {
                 JSONSerialization.jsonObject(with: body) as? [String: Any]
             )
             XCTAssertEqual(object["media_id"] as? String, "media-1")
-            XCTAssertEqual(object["quality"] as? String, "high")
+            XCTAssertEqual(object["quality"] as? String, "1080p")
             let capabilities = try XCTUnwrap(object["client_capabilities"] as? [String: [String]])
             XCTAssertTrue(capabilities["video_codecs"]?.contains("h264") == true)
             XCTAssertTrue(capabilities["containers"]?.contains("mp4") == true)
@@ -117,7 +117,7 @@ final class DownloadJobTests: XCTestCase {
             )
         }
 
-        let job = try await makeClient().createDownloadJob(mediaID: "media-1", quality: .high)
+        let job = try await makeClient().createDownloadJob(mediaID: "media-1", quality: .p1080)
 
         XCTAssertEqual(job.id, "job-1")
         XCTAssertEqual(job.mediaID, "media-1")
