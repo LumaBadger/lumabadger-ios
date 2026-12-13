@@ -1,27 +1,6 @@
 #if canImport(UIKit)
 import SwiftUI
 
-public struct StatusPill: View {
-    private let text: String
-    private let systemImage: String
-    private let color: Color
-
-    public init(text: String, systemImage: String, color: Color) {
-        self.text = text
-        self.systemImage = systemImage
-        self.color = color
-    }
-
-    public var body: some View {
-        Label(text, systemImage: systemImage)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(color.opacity(0.15), in: Capsule())
-            .foregroundStyle(color)
-    }
-}
-
 public struct EmptyStateView: View {
     private let title: String
     private let message: String

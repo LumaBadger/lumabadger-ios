@@ -48,8 +48,4 @@ public enum ServerAddress {
         components.path = ""
         return components.url
     }
-
-    public static func suggestedPort(for scheme: String) -> Int {
-        scheme == "https" ? 443 : 8080
-    }
 }

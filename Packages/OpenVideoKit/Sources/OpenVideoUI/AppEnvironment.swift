@@ -383,13 +383,6 @@ public final class AppEnvironment {
         }
     }
 
-    public func stopDiscovery() {
-        discoveryTask?.cancel()
-        discoveryTask = nil
-        discovery.stop()
-        isDiscovering = false
-    }
-
     public func resolve(_ server: DiscoveredServer) async -> BonjourResolution? {
         await resolver.resolve(serviceName: server.serviceName, domain: server.domain)
     }
