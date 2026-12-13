@@ -9,10 +9,6 @@ public struct APIConfiguration: Hashable, Sendable {
         self.baseURL = baseURL
         self.token = token
     }
-
-    public func withToken(_ token: String?) -> APIConfiguration {
-        APIConfiguration(baseURL: baseURL, token: token)
-    }
 }
 
 /// Audio containers and codecs the server can play without transcoding.

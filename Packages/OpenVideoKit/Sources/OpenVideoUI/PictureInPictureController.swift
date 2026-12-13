@@ -21,10 +21,6 @@ public final class PictureInPictureController {
         delegate.owner = self
     }
 
-    public var isAvailable: Bool {
-        isSupported && attachedLayer != nil
-    }
-
     public func toggle() {
         isActive ? stop() : start()
     }
