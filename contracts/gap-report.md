@@ -44,7 +44,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `Range` header | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:398` | Callers add `Range` to the download file request; URLSession/AVPlayer issue range requests for media and HLS. |
 | `bearerAuth` security scheme | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:430` | Bearer token is attached to JSON and media requests; `PlaybackController.swift:602` attaches it to AVURLAsset requests. |
 | `Unauthorized` (401) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Typed status/envelope; `isUnauthorized` means exactly 401. |
-| `Forbidden` (403) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Distinct from 401 via `isForbidden`. |
+| `Forbidden` (403) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Distinct from 401 via the retained HTTP status code. |
 | `NotFound` (404) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Preserved status and envelope. |
 | `ValidationError` (422) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:4` | `loc` accepts strings and integers; integers are normalized to strings for display. |
 | `RangeNotSatisfiable` (416) response | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Preserved status and envelope for transfer restart handling. |
@@ -144,7 +144,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 |---|---|---|---|
 | Error envelope on all non-2xx JSON responses | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:493` | Decodes `ErrorResponse`, retains HTTP status and `Retry-After`. |
 | `Retry-After` retention | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:69` | Numeric seconds and HTTP-date forms are parsed; `APIError.http` exposes the value as `retryAfter`. |
-| 401 vs 403 distinction | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | `isUnauthorized` is 401-only; `isForbidden` is 403. Tests cover separation. |
+| 401 vs 403 distinction | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | `isUnauthorized` is 401-only; 403 is identified by the retained HTTP status code. Tests cover separation. |
 | 404 handling | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Preserved for stale-media and missing-resource paths. |
 | 409/410/415/416/429/503 handling | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:66` | Status and envelope preserved; download mapping surfaces queue/full, expired, unsupported, range, and capacity errors. |
 | Uppercase download domain codes | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobError.swift:6` | Specialized metadata preserves `QUEUE_FULL`, `FFMPEG_UNAVAILABLE`, and related codes. |
