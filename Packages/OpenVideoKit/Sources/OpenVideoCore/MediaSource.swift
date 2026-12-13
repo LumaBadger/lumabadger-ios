@@ -80,10 +80,6 @@ public struct BrowseListing: Codable, Hashable, Sendable {
         items.filter { $0.kind == .folder }
     }
 
-    public var playableItems: [MediaItem] {
-        items.filter(\.isPlayable)
-    }
-
     public var imageItems: [MediaItem] {
         items.filter(\.isImage)
     }

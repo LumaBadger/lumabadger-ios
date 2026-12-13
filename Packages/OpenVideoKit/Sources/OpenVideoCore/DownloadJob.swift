@@ -15,13 +15,6 @@ public enum DownloadJobStatus: String, Codable, Hashable, Sendable, CaseIterable
         case .ready, .failed, .canceled, .expired: return false
         }
     }
-
-    public var isTerminal: Bool {
-        switch self {
-        case .failed, .canceled, .expired: return true
-        case .queued, .converting, .ready: return false
-        }
-    }
 }
 
 /// The output quality requested for a server-side conversion.

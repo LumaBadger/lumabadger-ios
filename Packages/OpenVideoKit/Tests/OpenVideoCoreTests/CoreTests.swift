@@ -28,19 +28,18 @@ final class ResumePolicyTests: XCTestCase {
 }
 
 final class MediaGeometryTests: XCTestCase {
-    func testPortraitAndLandscapeOrientation() {
+    func testPortraitAndLandscapeAspectRatio() {
         let portrait = MediaItem(id: "1", name: "Clip", path: "/Clip", kind: .video, width: 1080, height: 1920)
-        XCTAssertEqual(portrait.orientation, .portrait)
         XCTAssertEqual(portrait.displayAspectRatio ?? 0, 0.5625, accuracy: 0.0001)
 
         let landscape = MediaItem(id: "2", name: "Film", path: "/Film", kind: .video, width: 1920, height: 1080)
-        XCTAssertEqual(landscape.orientation, .landscape)
+        XCTAssertEqual(landscape.displayAspectRatio ?? 0, 1.7777778, accuracy: 0.0001)
 
         let square = MediaItem(id: "3", name: "Square", path: "/Square", kind: .video, width: 1000, height: 1000)
-        XCTAssertEqual(square.orientation, .square)
+        XCTAssertEqual(square.displayAspectRatio ?? 0, 1, accuracy: 0.0001)
     }
 
-    func testRotationSwapsEffectiveOrientation() {
+    func testRotationSwapsEffectiveAspectRatio() {
         let rotated = MediaItem(
             id: "4",
             name: "Phone Video",
@@ -50,7 +49,6 @@ final class MediaGeometryTests: XCTestCase {
             height: 1080,
             rotationDegrees: 90
         )
-        XCTAssertEqual(rotated.orientation, .portrait)
         XCTAssertEqual(rotated.displayAspectRatio ?? 0, 0.5625, accuracy: 0.0001)
     }
 

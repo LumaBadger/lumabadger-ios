@@ -149,12 +149,6 @@ public struct MediaDetails: Codable, Hashable, Sendable {
     }
 }
 
-public enum MediaOrientation: String, Codable, Sendable {
-    case portrait
-    case landscape
-    case square
-}
-
 /// A single entry returned by the server's virtual file browser.
 public struct MediaItem: Identifiable, Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
@@ -246,14 +240,6 @@ public struct MediaItem: Identifiable, Codable, Hashable, Sendable {
         let effectiveWidth = isQuarterTurned ? height : width
         let effectiveHeight = isQuarterTurned ? width : height
         return Double(effectiveWidth) / Double(effectiveHeight)
-    }
-
-    public var orientation: MediaOrientation {
-        guard let ratio = displayAspectRatio else { return .landscape }
-        if abs(ratio - 1) < 0.05 {
-            return .square
-        }
-        return ratio < 1 ? .portrait : .landscape
     }
 
     public var isPlayable: Bool {
