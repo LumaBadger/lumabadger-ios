@@ -90,9 +90,6 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
         statusCode == 401
     }
 
-    public var isForbidden: Bool {
-        statusCode == 403
-    }
 
     public var isUnsupportedMedia: Bool {
         statusCode == 415

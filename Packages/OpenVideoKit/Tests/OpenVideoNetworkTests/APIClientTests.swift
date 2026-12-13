@@ -1126,7 +1126,6 @@ final class APIClientTests: XCTestCase {
             XCTFail("Expected forbiddden response")
         } catch let error as APIError {
             XCTAssertEqual(error.statusCode, 403)
-            XCTAssertTrue(error.isForbidden)
             XCTAssertFalse(error.isUnauthorized)
             XCTAssertFalse(flag.value)
         } catch {
