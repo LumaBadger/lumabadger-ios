@@ -120,6 +120,10 @@ public final class AppDatabase: Sendable {
                 """)
         }
 
+        migrator.registerMigration("v12_drop_watch_progress") { db in
+            try db.drop(table: "watch_progress")
+        }
+
         return migrator
     }
 }

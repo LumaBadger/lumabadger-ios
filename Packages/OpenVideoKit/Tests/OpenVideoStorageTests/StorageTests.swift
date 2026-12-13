@@ -158,10 +158,36 @@ final class BookmarkRepositoryTests: XCTestCase {
         _ = try AppDatabase(queue)
         let tables = try queue.read { db in
             try db.tableExists("server_bookmarks")
-                && db.tableExists("watch_progress")
                 && db.tableExists("offline_media")
+                && !db.tableExists("watch_progress")
         }
         XCTAssertTrue(tables)
+    }
+
+    func testMigrationDropsLegacyWatchProgressTable() throws {
+        let queue = try DatabaseQueue()
+        _ = try AppDatabase(queue)
+        try queue.write { db in
+            try db.create(table: "watch_progress") { table in
+                table.column("server_id", .text).notNull()
+                table.column("media_id", .text).notNull()
+                table.column("position_seconds", .double).notNull()
+                table.column("duration_seconds", .double)
+                table.column("updated_at", .double).notNull()
+                table.primaryKey(["server_id", "media_id"])
+            }
+            try db.execute(
+                sql: "DELETE FROM grdb_migrations WHERE identifier = ?",
+                arguments: ["v12_drop_watch_progress"]
+            )
+        }
+
+        _ = try AppDatabase(queue)
+
+        let exists = try queue.read { db in
+            try db.tableExists("watch_progress")
+        }
+        XCTAssertFalse(exists)
     }
 }
 

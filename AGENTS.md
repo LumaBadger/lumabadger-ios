@@ -148,21 +148,8 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 ### 4.4 Persistence with GRDB.swift
 
 - Maintain a single shared `DatabaseQueue` owned by `AppDatabase` inside OpenVideoStorage.
-- Register every schema change in `AppDatabase.migrator` using `DatabaseMigrator`; never mutate the schema ad hoc:
-
-  var migrator = DatabaseMigrator()
-  migrator.registerMigration("v2_create_watch_progress") { db in
-      try db.create(table: "watch_progress") { t in
-          t.column("server_id", .text).notNull()
-          t.column("media_id", .text).notNull()
-          t.column("position_seconds", .double).notNull()
-          t.column("duration_seconds", .double)
-          t.column("updated_at", .double).notNull()
-          t.primaryKey(["server_id", "media_id"])
-      }
-  }
-
-- The current schema also includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data, conversion job id/status/progress/expiry/error/acknowledgment/artifact extension/requested quality).
+- Register every schema change in `AppDatabase.migrator` using `DatabaseMigrator`; never mutate the schema ad hoc.
+- The current schema includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data, conversion job id/status/progress/expiry/error/acknowledgment/artifact extension/requested quality).
 - Use parameterized queries or GRDB's query builder. In tests, initialize SQLite using in-memory databases (DatabaseQueue()).
 
 ### 4.5 Offline Downloads & Conversion Jobs
