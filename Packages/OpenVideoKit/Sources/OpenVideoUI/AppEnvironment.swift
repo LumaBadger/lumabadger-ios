@@ -923,18 +923,27 @@ public final class AppEnvironment {
         bookmark.deviceID = response.id
         bookmark.lastUsedAt = Date()
 
-        try tokenStore.saveToken(response.clientToken, for: bookmark.id)
-
         let client = makeClient(
             configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
         )
+        let info = try? await client.serverInfo()
+        guard PairingServerIdentity.isConsistent(
+            pairingServerID: response.serverID,
+            probedServerID: info?.serverID
+        ) else {
+            throw AppEnvironmentError.serverIdentityMismatch
+        }
+        bookmark.serverID = PairingServerIdentity.resolvedIdentity(
+            pairingServerID: response.serverID,
+            probedServerID: info?.serverID,
+            storedServerID: bookmark.serverID
+        )
+
+        try tokenStore.saveToken(response.clientToken, for: bookmark.id)
+
         self.client = client
         downloads?.updateClient(client)
-        let info = try? await client.serverInfo()
         serverInfo = info
-        if let info {
-            bookmark.serverID = info.serverID
-        }
         bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
 
         try repository?.save(bookmark)
@@ -958,18 +967,28 @@ public final class AppEnvironment {
         var updated = bookmark
         updated.deviceID = response.id
         updated.lastUsedAt = Date()
-        try tokenStore.saveToken(response.clientToken, for: updated.id)
 
         let client = makeClient(
             configuration: APIConfiguration(baseURL: updated.baseURL, token: response.clientToken)
         )
+        let info = try? await client.serverInfo()
+        guard PairingServerIdentity.isConsistent(
+            pairingServerID: response.serverID,
+            probedServerID: info?.serverID
+        ) else {
+            throw AppEnvironmentError.serverIdentityMismatch
+        }
+        updated.serverID = PairingServerIdentity.resolvedIdentity(
+            pairingServerID: response.serverID,
+            probedServerID: info?.serverID,
+            storedServerID: updated.serverID
+        )
+
+        try tokenStore.saveToken(response.clientToken, for: updated.id)
+
         self.client = client
         downloads?.updateClient(client)
-        let info = try? await client.serverInfo()
         serverInfo = info
-        if let info {
-            updated.serverID = info.serverID
-        }
         updated = await mergingAdvertisedEndpoints(into: updated, using: client)
 
         try repository?.save(updated)

@@ -214,6 +214,7 @@ final class APIClientTests: XCTestCase {
                 status: 201,
                 json: """
                 {
+                  "server_id": "server-pair-1",
                   "id": "d1",
                   "device_name": "Test iPhone",
                   "client_token": "abc123",
@@ -228,6 +229,27 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(response.id, "d1")
         XCTAssertEqual(response.deviceName, "Test iPhone")
         XCTAssertEqual(response.pairedAt.timeIntervalSince1970, 1_700_000_000)
+        XCTAssertEqual(response.serverID, "server-pair-1")
+    }
+
+    func testPairDecodesResponseWithoutServerIdentity() async throws {
+        MockURLProtocol.handler = { request in
+            self.response(
+                for: request,
+                status: 201,
+                json: """
+                {
+                  "id": "d1",
+                  "device_name": "Test iPhone",
+                  "client_token": "abc123",
+                  "paired_at": 1700000000
+                }
+                """
+            )
+        }
+
+        let response = try await makeClient(token: nil).pair(pin: "482913", deviceName: "Test iPhone")
+        XCTAssertNil(response.serverID)
     }
 
     func testPairedDevicesDecodeAndRevoke() async throws {
@@ -272,6 +294,7 @@ final class APIClientTests: XCTestCase {
             XCTAssertEqual(request.url?.path, "/api/v1/auth/pin")
             return self.response(for: request, json: """
             {
+              "server_id": "server-pin-1",
               "pin": "482913",
               "expires_at": 1700000300,
               "expires_in_seconds": 300
@@ -283,6 +306,22 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(pin.pin, "482913")
         XCTAssertEqual(pin.expiresAt, 1_700_000_300)
         XCTAssertEqual(pin.expiresInSeconds, 300)
+        XCTAssertEqual(pin.serverID, "server-pin-1")
+    }
+
+    func testIssuePairingPinDecodesResponseWithoutServerIdentity() async throws {
+        MockURLProtocol.handler = { request in
+            self.response(for: request, json: """
+            {
+              "pin": "482913",
+              "expires_at": 1700000300,
+              "expires_in_seconds": 300
+            }
+            """)
+        }
+
+        let pin = try await makeClient().issuePairingPin()
+        XCTAssertNil(pin.serverID)
     }
 
     func testServerInfoDecodesIdentityAndCapabilities() async throws {

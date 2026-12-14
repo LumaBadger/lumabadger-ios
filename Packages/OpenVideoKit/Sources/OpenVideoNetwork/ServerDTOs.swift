@@ -179,11 +179,22 @@ public struct PairedDeviceResponse: Decodable, Hashable, Sendable {
     public var clientToken: String
     public var pairedAt: Date
 
-    public init(id: String, deviceName: String, clientToken: String, pairedAt: Date) {
+    /// The identity of the server that issued the token. Reported since
+    /// contract v11.3.0 and optional so older servers still pair.
+    public var serverID: String?
+
+    public init(
+        id: String,
+        deviceName: String,
+        clientToken: String,
+        pairedAt: Date,
+        serverID: String? = nil
+    ) {
         self.id = id
         self.deviceName = deviceName
         self.clientToken = clientToken
         self.pairedAt = pairedAt
+        self.serverID = serverID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -191,6 +202,7 @@ public struct PairedDeviceResponse: Decodable, Hashable, Sendable {
         case deviceName
         case clientToken
         case pairedAt
+        case serverID = "serverId"
     }
 
     public init(from decoder: Decoder) throws {
@@ -200,6 +212,7 @@ public struct PairedDeviceResponse: Decodable, Hashable, Sendable {
         self.clientToken = try container.decode(String.self, forKey: .clientToken)
         let epoch = try container.decode(Int.self, forKey: .pairedAt)
         self.pairedAt = Date(timeIntervalSince1970: Double(epoch))
+        self.serverID = try container.decodeIfPresent(String.self, forKey: .serverID)
     }
 }
 
@@ -209,16 +222,27 @@ public struct PinResponse: Codable, Hashable, Sendable {
     public var expiresAt: Int
     public var expiresInSeconds: Int
 
-    public init(pin: String, expiresAt: Int, expiresInSeconds: Int) {
+    /// The identity of the server that issued the PIN. Reported since contract
+    /// v11.3.0 and optional so older servers still pair.
+    public var serverID: String?
+
+    public init(
+        pin: String,
+        expiresAt: Int,
+        expiresInSeconds: Int,
+        serverID: String? = nil
+    ) {
         self.pin = pin
         self.expiresAt = expiresAt
         self.expiresInSeconds = expiresInSeconds
+        self.serverID = serverID
     }
 
     private enum CodingKeys: String, CodingKey {
         case pin
         case expiresAt
         case expiresInSeconds
+        case serverID = "serverId"
     }
 }
 

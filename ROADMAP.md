@@ -4,7 +4,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 **Legend:** `[ ]` open · `[x]` done and verified · `[!]` decision needed
 
-**Last audited:** 2026-12-04 at `775268d` · API contract **v11.0.2** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 111 tests passing.
+**Last audited:** 2026-12-14 · API contract **v11.3.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 172 tests passing.
 
 **Current reality check:** the product surface is substantially built (browsing, playback, subtitles, PiP/AirPlay, background audio, images, direct downloads, server conversion, saved endpoints, StoreKit tips). The remaining v1.0 work is release engineering, App Store readiness, and a small server-compatibility closeout — not new player features.
 
@@ -21,7 +21,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 - **Scope rule:** Avoid GitFlow, `fastlane match`, semantic-release, and a full UI-test matrix unless a concrete need appears.
 - **Server compatibility rule:** Gate features on `capability_version` plus advertised capability flags, never on the server package version. See §1.
 - **Server endpoint discovery:** Bonjour TXT is limited to `server_id`, `version`, and `requires_auth`; it never advertises endpoint URLs. After pairing, fetch the authenticated `GET /api/v1/server/endpoints` list and verify its `server_id` before sending the bearer token. The endpoint API is the sole source of advertised URLs.
-- **API contract:** `contracts/openapi.yaml` (currently **v11.0.2**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
+- **API contract:** `contracts/openapi.yaml` (currently **v11.3.0**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
 - **Availability:** United States only for v1.0.
 - **Desktop:** Offer the app on Apple Silicon Macs as “Designed for iPad.”
 - **GitHub Release:** Not required for v1.0.
@@ -48,7 +48,7 @@ Remaining inputs (resolve before submission; they do not block client implementa
 
 ## 1. P0 — Server Compatibility Closeout
 
-The transport and identity checks are implemented, and the client now tracks API contract **v11.0.2** (33 operations, 29 component schemas). The remaining closeout gaps are diagnostics, explicit 404 classification, and regression coverage.
+The transport and identity checks are implemented, and the client now tracks API contract **v11.3.0** (34 operations, 30 component schemas). The remaining closeout gaps are diagnostics, explicit 404 classification, and regression coverage.
 
 ### iOS handoff — server contract
 
@@ -62,7 +62,7 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 #### Client contract status
 
-- `[x]` Audit and implement API contract v11.0.2; `contracts/gap-report.md` covers every operation and schema and `contracts/implementation-status.md` records file:line status.
+- `[x]` Audit and implement API contract v11.3.0; `contracts/gap-report.md` covers every operation and schema and `contracts/implementation-status.md` records file:line status.
 - `[x]` Keep the wire models and fixtures aligned with the contract, including required non-null browse `limit`.
 - `[ ]` Re-run the contract audit on every `contracts/openapi.yaml` change before merging or releasing.
 - `[ ]` Include the implemented contract version in the published client/server compatibility matrix.
@@ -291,7 +291,7 @@ Not v1.0 blockers; do not delay TestFlight for these.
 
 - `[x]` Apache-2.0 license and project hygiene files are present.
 - `[x]` Core server compatibility is implemented: capability gating, endpoint advertisement, identity verification, and convert-and-download.
-- `[x]` API contract v11.0.2 is implemented; gap, status, and deviation documents are current with no blocking client work.
+- `[x]` API contract v11.3.0 is implemented; gap, status, and deviation documents are current with no blocking client work.
 - `[ ]` Re-audit the release candidate against the latest `contracts/openapi.yaml` before tagging `v1.0.0`.
 - `[ ]` Server compatibility has explicit logging, 404 handling, and regression tests.
 - `[ ]` The default branch is protected and required CI passes on a clean checkout.

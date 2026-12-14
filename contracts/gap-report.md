@@ -1,22 +1,24 @@
-# OpenVideo iOS Gap Report — API Contract v11.2.0
+# OpenVideo iOS Gap Report — API Contract v11.3.0
 
-Audit date: 2026-12-10
-Contract: `contracts/openapi.yaml` v11.2.0
+Audit date: 2026-12-14
+Contract: `contracts/openapi.yaml` v11.3.0
 Changelog reviewed: `contracts/CHANGELOG.md`
 Scope: all 34 operations, 30 component schemas, shared parameters, enums, request bodies, response bodies, and error responses.
 
 ## Result
 
-No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items remain. Contract v11.2.0 replaces the shared `low|medium|high` quality values with explicit `480p|720p|1080p`, makes an explicit download quality a maximum output height without upscaling, keeps `GET /api/v1/media/{id}/download` Original-only, and advertises `download_quality_renditions` under `capability_version: 6`. The Swift client gates explicit streaming quality on v6 and `quality_selection`, gates explicit download renditions on v6, `download_jobs`, and `download_quality_renditions`, routes non-Original video downloads through `POST /api/v1/downloads`, and migrates persisted `high|medium|low` values to internal `p1080|p720|p480` values. Contract v11.0.2 resolved D2 by making `BrowseListing.limit` a required non-null integer; D1 remains a valid OpenAPI modeling note with no server-side fix required.
+No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items remain. Contract v11.3.0 adds `server_id` to `PairedDeviceResponse` and `PinResponse`; the client decodes it, verifies it against the identity the paired address reports through unauthenticated `GET /api/v1/server/info`, and stores the resolved identity in the saved bookmark. Contract v11.2.0 replaces the shared `low|medium|high` quality values with explicit `480p|720p|1080p`, makes an explicit download quality a maximum output height without upscaling, keeps `GET /api/v1/media/{id}/download` Original-only, and advertises `download_quality_renditions` under `capability_version: 6`. The Swift client gates explicit streaming quality on v6 and `quality_selection`, gates explicit download renditions on v6, `download_jobs`, and `download_quality_renditions`, routes non-Original video downloads through `POST /api/v1/downloads`, and migrates persisted `high|medium|low` values to internal `p1080|p720|p480` values. Contract v11.0.2 resolved D2 by making `BrowseListing.limit` a required non-null integer; D1 remains a valid OpenAPI modeling note with no server-side fix required.
 
 The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.convertToSnakeCase`, and every custom `CodingKeys` declaration uses the converted camel-case keys. Datetimes use a custom ISO-8601 decoder that accepts timestamps with or without fractional seconds. Unknown enum values fail only where the contract marks the enum closed.
 
-## Changes since the v11.0.2 report
+## Changes since the v11.2.0 report
 
 | Change | Previous | Current |
 |---|---|---|
 | Contract version (v11.1.0 report) | v11.0.2 | v11.1.0 |
-| Contract version (this report) | v11.1.0 | v11.2.0 |
+| Contract version (v11.2.0 report) | v11.1.0 | v11.2.0 |
+| Contract version (this report) | v11.2.0 | v11.3.0 |
+| Pairing identity | No `server_id` in pairing responses | `server_id` in `PairedDeviceResponse` and `PinResponse`; the client verifies it against the paired address's `GET /api/v1/server/info` identity before saving the token |
 | Quality enum | `low`/`medium`/`high` | `480p`/`720p`/`1080p`, with no aliases |
 | Download rendition behavior | Quality reused the conversion presets | Quality is a maximum output height; compatible sources may copy or remux, larger sources are scaled down, and nothing is upscaled |
 | Download capability | `download_jobs` only | v6 adds `download_quality_renditions`; non-Original downloads use `POST /api/v1/downloads` while the direct download route stays Original-only |
@@ -56,8 +58,8 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 |---|---|---|---|
 | `GET /api/v1/server/info` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:108` | Unauthenticated probe; no parameters; `ServerInfo` response. 401/403/404/422/503 use the typed envelope. |
 | `GET /api/v1/server/endpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:113` | Authenticated; `ServerEndpoints` response; 404 is treated as no advertised endpoints by connection code. |
-| `POST /api/v1/auth/pin` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:121` | No body; `PinResponse`; 401/403/404/422/503 typed. |
-| `POST /api/v1/auth/pair` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:128` | `PairRequest` body; `PairedDeviceResponse`; 401/403/404/409/422/429/503 typed. |
+| `POST /api/v1/auth/pin` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:121` | No body; `PinResponse` with optional `server_id` since v11.3.0; 401/403/404/422/503 typed. |
+| `POST /api/v1/auth/pair` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:128` | `PairRequest` body; `PairedDeviceResponse` with optional `server_id` since v11.3.0; the pairing flow verifies the reported identity against the identity the paired address reports through unauthenticated `GET /api/v1/server/info` before saving the token; 401/403/404/409/422/429/503 typed. |
 | `GET /api/v1/auth/devices` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:135` | Returns `[DeviceInfo]`; 401 typed. |
 | `DELETE /api/v1/auth/devices/{device_id}` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:142` | 204; 401/403/404/422 typed. |
 | `GET /api/v1/sources` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:168` | Returns `[SourceSummary]`; 401/403/503 typed. |
@@ -96,7 +98,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `ErrorResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:58` | Single required `error` member. |
 | `ErrorDetail` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:45` | Required `code`, `message`, always-present nullable `details`. |
 | `ValidationError` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:4` | Required `loc`, `msg`, `type`; extra `input`/`ctx` response fields are ignored. |
-| `AudioCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:19` | Required `containers`, `codecs`. |
+| `AudioCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:15` | Required `containers`, `codecs`. |
 | `BrowseItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:159` | Required nullable `size_bytes` and `modified_at`; closed kind enum with `.other` fallback is not used for unknown wire values. |
 | `BrowseListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:21` | All required keys enforced; `limit` is a required non-null `Int` with initializer default `200`. |
 | `ClientCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:69` | Required codec/container arrays encoded with request. |
@@ -107,21 +109,21 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 | `DownloadJobResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:5` | All required nullable fields enforced; timestamps are Unix epoch seconds; closed status enum. |
 | `DownloadListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:90` | Required non-null integer `limit`; full envelope decoded. |
 | `HistoryItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:16` | Required nullable `name`, enum kind, availability, progress and epoch timestamp. |
-| `HistoryListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:235` | Required `items`, `total`, `offset`, non-null `limit`, `has_more`. |
+| `HistoryListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:269` | Required `items`, `total`, `offset`, non-null `limit`, `has_more`. |
 | `HlsPlaybackResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:6` | HLS fields required and decoded; mode envelope handles the spec union; see deviation D1. |
 | `MediaProbeResult` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:96` | `format_name` and `duration_seconds` required nullable; required `streams`. |
 | `MediaStreamInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:3` | All spec-required nullable fields are present and required on decode. |
-| `PairRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:215` | Required `pin`, `device_name`. |
-| `PairedDeviceResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:166` | `id`, `device_name`, `token`, `paired_at`. |
-| `PinResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:197` | `pin`, `expires_at`, `expires_in`. |
+| `PairRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:249` | Required `pin`, `device_name`. |
+| `PairedDeviceResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:176` | `id`, `device_name`, `token`, `paired_at`; optional `server_id` since v11.3.0. The client verifies the pairing-reported identity against the identity the paired address reports through unauthenticated `GET /api/v1/server/info` and rejects a conflict before saving the token. |
+| `PinResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:220` | `pin`, `expires_at`, `expires_in`; optional `server_id` since v11.3.0. |
 | `PlaybackProgressResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:77` | Required media/progress fields. |
-| `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:225` | Position and duration encoded with snake-case conversion. |
+| `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:259` | Position and duration encoded with snake-case conversion. |
 | `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` | Required `media_id`, `start_seconds`; optional `quality` and `client_capabilities`. Capabilities are omitted when a streaming quality is selected so the server selects HLS; `480p`, `720p`, and `1080p` are used only when the server advertises v6 plus `quality_selection`. |
 | `PlaybackSessionStatus` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` | Required `session_id`, closed `state` (`starting`, `transcoding`, `completed`, `failed`), `start_seconds`, `produced_seconds`, `target_duration`, `endlist`, `expires_in_seconds`, and nullable `error`. `produced_seconds` is relative to `start_seconds`; used for initial HLS checks, detached resume polling, paused-session keepalive, and stall diagnosis. |
 | `PlaybackSubtitleTrack` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:8` | Required nullable language/label/codec; required `id`, closed `kind`, `url`; unknown `kind` cannot occur under the closed spec enum. |
 | `ServerEndpoint` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:28` | Wire DTO at `ServerDTOs.swift:132`; URL, kind, and required label decoded. |
-| `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:150` | Required `server_id`, `endpoints`. |
-| `ServerInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:59` | Required server identity, version, pairing flags, capability metadata, and audio capabilities. |
+| `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:160` | Required `server_id`, `endpoints`. |
+| `ServerInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:56` | Required server identity, version, pairing flags, capability metadata, and audio capabilities. |
 | `SourceSummary` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:4` | Required `id`, `name`; optional nullable description. |
 
 ## Enum audit
@@ -161,6 +163,7 @@ The client uses `JSONDecoder`/`JSONEncoder` with `.convertFromSnakeCase`/`.conve
 - [x] Wire-format fixtures for models, endpoints, playback, history, and download jobs.
 - [x] v11.0.2 `BrowseListing.limit` required non-null `Int`; missing and null values covered by tests.
 - [x] v11.1.0 `PlaybackSessionStatus` decoding and `GET /api/v1/playback/{session_id}`.
+- [x] v11.3.0 `server_id` decoding for `PairedDeviceResponse` and `PinResponse`, pairing-time identity verification against `GET /api/v1/server/info`, and bookmark identity persistence.
 - [x] `Retry-After` retention on `APIError.http` for numeric and HTTP-date values.
 - [x] Detached HLS resume polling with relative produced progress, initial failure check, paused-session keepalive, status-aware stall handling, 10-minute deadline, 404 rebuild-once expiry behavior, and cancellation.
 - [x] `swift test --disable-sandbox` passes for all package test targets.

@@ -1,12 +1,14 @@
-# OpenVideo iOS Implementation Status — API Contract v11.2.0
+# OpenVideo iOS Implementation Status — API Contract v11.3.0
 
-Implemented contract version: **v11.2.0**
-Last verified: 2026-12-10
+Implemented contract version: **v11.3.0**
+Last verified: 2026-12-14
 Verification: `cd Packages/OpenVideoKit && swift test --disable-sandbox`
 
 All audited endpoints and schemas are implemented by the local Swift client.
 
 Capability gating: explicit streaming quality requires `capability_version >= 6` plus `quality_selection`; explicit download renditions require `capability_version >= 6` plus `download_quality_renditions` and `download_jobs`. Older servers show Original-only quality controls. Inside the client, `DownloadQuality` persists `p1080`/`p720`/`p480` and sends only the wire values `1080p`/`720p`/`480p`.
+
+Pairing identity: contract v11.3.0 adds `server_id` to `PairedDeviceResponse` and `PinResponse`. The client decodes it as optional so pre-v11.3.0 servers still pair, rejects a pairing whose reported identity conflicts with the identity reported by the paired address through unauthenticated `GET /api/v1/server/info`, and stores the resolved identity in the saved bookmark (`Packages/OpenVideoKit/Sources/OpenVideoCore/PairingServerIdentity.swift:1`, `Packages/OpenVideoKit/Sources/OpenVideoUI/AppEnvironment.swift:884`). See `contracts/deviations.md` for the required-versus-optional note.
 
 ## Endpoints
 
@@ -54,7 +56,7 @@ Capability gating: explicit streaming quality requires `capability_version >= 6`
 | `ErrorResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:58` |
 | `ErrorDetail` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:45` |
 | `ValidationError` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/APIError.swift:4` |
-| `AudioCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:19` |
+| `AudioCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:15` |
 | `BrowseItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:159` |
 | `BrowseListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:21` |
 | `ClientCapabilities` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:69` |
@@ -65,19 +67,19 @@ Capability gating: explicit streaming quality requires `capability_version >= 6`
 | `DownloadJobResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:5` |
 | `DownloadListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/DownloadJobDTOs.swift:90` |
 | `HistoryItem` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:16` |
-| `HistoryListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:235` |
+| `HistoryListing` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:269` |
 | `HlsPlaybackResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:6` |
 | `MediaProbeResult` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:96` |
 | `MediaStreamInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaItem.swift:3` |
-| `PairRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:215` |
-| `PairedDeviceResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:166` |
-| `PinResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:197` |
+| `PairRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:249` |
+| `PairedDeviceResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:176` | Optional `server_id` decoded since v11.3.0; the client verifies it against the paired address's `GET /api/v1/server/info` identity before saving the token. |
+| `PinResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:220` | Optional `server_id` decoded since v11.3.0. |
 | `PlaybackProgressResponse` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/HistoryEntry.swift:77` |
-| `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:225` |
+| `PlaybackProgressUpdate` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:259` |
 | `PlaybackSessionRequest` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/OpenVideoAPIClient.swift:62` |
 | `PlaybackSessionStatus` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSessionStatus.swift:6` |
 | `PlaybackSubtitleTrack` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/PlaybackSession.swift:8` |
 | `ServerEndpoint` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/ServerEndpoint.swift:28` |
-| `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:150` |
-| `ServerInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:59` |
+| `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:160` |
+| `ServerInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:56` |
 | `SourceSummary` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:4` |
