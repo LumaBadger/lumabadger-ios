@@ -162,10 +162,9 @@ public struct VideoPlayerView: View {
             hideTask?.cancel()
             controller.finish()
         }
-        .confirmationDialog(
+        .alert(
             "Resume Playback?",
-            isPresented: $showResumePrompt,
-            titleVisibility: .visible
+            isPresented: $showResumePrompt
         ) {
             Button("Resume from \(MediaFormatting.duration(controller.suggestedStart))") {
                 Task { await controller.resumePlayback() }

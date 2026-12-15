@@ -10,14 +10,49 @@ public struct SettingsTabView: View {
     @AppStorage(DownloadManager.wifiOnlyDownloadsDefaultsKey) private var wifiOnlyDownloads = false
     @State private var showingPairing = false
     @State private var showingTips = false
-    @State private var showingClearCache = false
-    @State private var showingClearHistory = false
     @State private var clearingHistory = false
-    @State private var historyError: String?
     @State private var historyCleared = false
     @State private var pendingQualityRawValue: String?
-    @State private var showingQualityConfirmation = false
+    @State private var activeAlert: SettingsAlert?
     @State private var cache = LocalCacheViewModel()
+
+    private enum SettingsAlert: Identifiable {
+        case clearCache
+        case clearHistory
+        case quality
+        case historyError(String)
+
+        var id: String {
+            switch self {
+            case .clearCache: "clearCache"
+            case .clearHistory: "clearHistory"
+            case .quality: "quality"
+            case .historyError(let message): "historyError-\(message)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .clearCache: "Clear Cached Data?"
+            case .clearHistory: "Clear Watch History?"
+            case .quality: "Use HLS Transcoding?"
+            case .historyError: "Could Not Clear History"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .clearCache:
+                "Cached thumbnails and network responses will be removed. Downloads, saved servers, and watch history are kept."
+            case .clearHistory:
+                "Watch progress for every item will be removed from the server. All paired devices share this history."
+            case .quality:
+                "Choosing any option other than Original will cause all playback sessions to use HLS transcoding instead of direct stream."
+            case .historyError(let message):
+                message
+            }
+        }
+    }
 
     private var qualitySelection: Binding<String> {
         Binding(
@@ -28,7 +63,7 @@ public struct SettingsTabView: View {
                     pendingQualityRawValue = nil
                 } else {
                     pendingQualityRawValue = newValue
-                    showingQualityConfirmation = true
+                    activeAlert = .quality
                 }
             }
         )
@@ -135,7 +170,7 @@ public struct SettingsTabView: View {
                     LabeledContent("Cached Thumbnails", value: MediaFormatting.bytes(cache.thumbnailBytes))
                     LabeledContent("Network Cache", value: MediaFormatting.bytes(cache.networkBytes))
                     Button("Clear Cache", role: .destructive) {
-                        showingClearCache = true
+                        activeAlert = .clearCache
                     }
                     .disabled(cache.totalBytes == 0 || cache.isClearing)
                     if cache.isClearing {
@@ -153,7 +188,7 @@ public struct SettingsTabView: View {
 
                 Section {
                     Button(role: .destructive) {
-                        showingClearHistory = true
+                        activeAlert = .clearHistory
                     } label: {
                         HStack {
                             Label("Clear Watch History", systemImage: "clock.arrow.circlepath")
@@ -225,59 +260,40 @@ public struct SettingsTabView: View {
             .sheet(isPresented: $showingTips) {
                 TipJarView()
             }
-            .confirmationDialog(
-                "Clear Cached Data?",
-                isPresented: $showingClearCache,
-                titleVisibility: .visible
-            ) {
-                Button("Clear Cache", role: .destructive) {
-                    Task { await cache.clear() }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Cached thumbnails and network responses will be removed. Downloads, saved servers, and watch history are kept.")
-            }
-            .confirmationDialog(
-                "Clear Watch History?",
-                isPresented: $showingClearHistory,
-                titleVisibility: .visible
-            ) {
-                Button("Clear Watch History", role: .destructive) {
-                    Task { await clearWatchHistory() }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Watch progress for every item will be removed from the server. All paired devices share this history.")
-            }
-            .confirmationDialog(
-                "Use HLS Transcoding?",
-                isPresented: $showingQualityConfirmation,
-                titleVisibility: .visible
-            ) {
-                Button(pendingQualityTitle) {
-                    if let pendingQualityRawValue {
-                        qualityRawValue = pendingQualityRawValue
-                    }
-                    pendingQualityRawValue = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    pendingQualityRawValue = nil
-                }
-            } message: {
-                Text(
-                    "Choosing any option other than Original will cause all playback sessions to use HLS transcoding instead of direct stream."
-                )
-            }
             .alert(
-                "Could Not Clear History",
+                activeAlert?.title ?? "",
                 isPresented: Binding(
-                    get: { historyError != nil },
-                    set: { if !$0 { historyError = nil } }
-                )
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(historyError ?? "")
+                    get: { activeAlert != nil },
+                    set: { if !$0 { activeAlert = nil } }
+                ),
+                presenting: activeAlert
+            ) { alert in
+                switch alert {
+                case .clearCache:
+                    Button("Clear Cache", role: .destructive) {
+                        Task { await cache.clear() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                case .clearHistory:
+                    Button("Clear Watch History", role: .destructive) {
+                        Task { await clearWatchHistory() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                case .quality:
+                    Button(pendingQualityTitle) {
+                        if let pendingQualityRawValue {
+                            qualityRawValue = pendingQualityRawValue
+                        }
+                        pendingQualityRawValue = nil
+                    }
+                    Button("Cancel", role: .cancel) {
+                        pendingQualityRawValue = nil
+                    }
+                case .historyError:
+                    Button("OK", role: .cancel) {}
+                }
+            } message: { alert in
+                Text(alert.message)
             }
         }
     }
@@ -285,14 +301,13 @@ public struct SettingsTabView: View {
     private func clearWatchHistory() async {
         guard let client = app.client else { return }
         clearingHistory = true
-        historyError = nil
         historyCleared = false
         do {
             try await client.clearHistory()
             app.notifyHistoryChanged()
             historyCleared = true
         } catch {
-            historyError = "Could not clear history. \(error.localizedDescription)"
+            activeAlert = .historyError("Could not clear history. \(error.localizedDescription)")
         }
         clearingHistory = false
     }

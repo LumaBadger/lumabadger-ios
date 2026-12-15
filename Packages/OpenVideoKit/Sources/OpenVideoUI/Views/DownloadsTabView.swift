@@ -86,27 +86,26 @@ public struct DownloadsTabView: View {
             .refreshable {
                 manager?.refresh()
             }
-            .confirmationDialog(
-                "Delete Download?",
-                isPresented: Binding(
-                    get: { pendingDelete != nil },
-                    set: { if !$0 { pendingDelete = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: pendingDelete
-            ) { item in
-                Button("Delete \(item.name)", role: .destructive) {
-                    manager?.delete(id: item.id)
-                    pendingDelete = nil
-                }
-                Button("Cancel", role: .cancel) { pendingDelete = nil }
-            } message: { item in
-                Text(
-                    item.isServerJob
-                        ? "The downloaded file and its server conversion will be removed."
-                        : "The downloaded file will be removed from this device."
-                )
+        }
+        .alert(
+            "Delete Download?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { item in
+            Button("Delete \(item.name)", role: .destructive) {
+                manager?.delete(id: item.id)
+                pendingDelete = nil
             }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { item in
+            Text(
+                item.isServerJob
+                    ? "The downloaded file and its server conversion will be removed."
+                    : "The downloaded file will be removed from this device."
+            )
         }
         .fullScreenCover(item: playingVideo) { item in
             if let url = item.playableLocalURL {

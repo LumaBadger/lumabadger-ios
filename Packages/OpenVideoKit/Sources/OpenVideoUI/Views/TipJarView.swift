@@ -6,6 +6,38 @@ public struct TipJarView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var store = TipStore()
 
+    private enum TipAlert: Identifiable {
+        case thankYou
+        case error(String)
+
+        var id: String {
+            switch self {
+            case .thankYou: "thankYou"
+            case .error(let message): "error-\(message)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .thankYou: "Thank You"
+            case .error: "Tip Unavailable"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .thankYou: "Your support keeps OpenVideo free for everyone."
+            case .error(let message): message
+            }
+        }
+    }
+
+    private var currentAlert: TipAlert? {
+        if store.thankYou != nil { return .thankYou }
+        if let message = store.errorMessage { return .error(message) }
+        return nil
+    }
+
     public init() {}
 
     public var body: some View {
@@ -72,26 +104,24 @@ public struct TipJarView: View {
                 }
             }
             .alert(
-                "Thank You",
+                currentAlert?.title ?? "",
                 isPresented: Binding(
-                    get: { store.thankYou != nil },
-                    set: { if !$0 { store.thankYou = nil } }
-                )
-            ) {
-                Button("You're Welcome") { store.thankYou = nil }
-            } message: {
-                Text("Your support keeps OpenVideo free for everyone.")
-            }
-            .alert(
-                "Tip Unavailable",
-                isPresented: Binding(
-                    get: { store.errorMessage != nil },
-                    set: { if !$0 { store.errorMessage = nil } }
-                )
-            ) {
-                Button("OK", role: .cancel) { store.errorMessage = nil }
-            } message: {
-                Text(store.errorMessage ?? "")
+                    get: { currentAlert != nil },
+                    set: { if !$0 {
+                        store.thankYou = nil
+                        store.errorMessage = nil
+                    } }
+                ),
+                presenting: currentAlert
+            ) { alert in
+                switch alert {
+                case .thankYou:
+                    Button("You're Welcome") { store.thankYou = nil }
+                case .error:
+                    Button("OK", role: .cancel) { store.errorMessage = nil }
+                }
+            } message: { alert in
+                Text(alert.message)
             }
         }
     }
