@@ -1,14 +1,16 @@
-# OpenVideo iOS Implementation Status — API Contract v11.3.0
+# OpenVideo iOS Implementation Status — API Contract v11.3.1
 
-Implemented contract version: **v11.3.0**
-Last verified: 2026-12-14
+Implemented contract version: **v11.3.1** (documentation-only patch over v11.3.0; no schema, status code, header, error code, capability, or behavior changed, and `capability_version` stays at 6)
+Last verified: 2026-12-15
 Verification: `cd Packages/OpenVideoKit && swift test --disable-sandbox`
 
 All audited endpoints and schemas are implemented by the local Swift client.
 
+Download contract: the download operations in `contracts/openapi.yaml` — job creation (`202` for a new job, `200` for a reused active one), polling, artifact download, acknowledge, and cancel — are canonical. The server repository's `DOWNLOAD_CLIENT.md` is a non-normative companion guide; the client's `contracts/openapi.yaml` copy is byte-identical to the server's (contract v11.3.1).
+
 Capability gating: explicit streaming quality requires `capability_version >= 6` plus `quality_selection`; explicit download renditions require `capability_version >= 6` plus `download_quality_renditions` and `download_jobs`. Older servers show Original-only quality controls. Inside the client, `DownloadQuality` persists `p1080`/`p720`/`p480` and sends only the wire values `1080p`/`720p`/`480p`.
 
-Pairing identity: contract v11.3.0 adds `server_id` to `PairedDeviceResponse` and `PinResponse`. The client decodes it as optional so pre-v11.3.0 servers still pair, rejects a pairing whose reported identity conflicts with the identity reported by the paired address through unauthenticated `GET /api/v1/server/info`, and stores the resolved identity in the saved bookmark (`Packages/OpenVideoKit/Sources/OpenVideoCore/PairingServerIdentity.swift:1`, `Packages/OpenVideoKit/Sources/OpenVideoUI/AppEnvironment.swift:884`). See `contracts/deviations.md` for the required-versus-optional note.
+Pairing identity: contract v11.3.0 adds `server_id` to `PairedDeviceResponse` and `PinResponse`. The server was confirmed on 2026-12-15 to emit `server_id` on both pairing responses and to keep it stable and consistent across `/api/v1/server/info`, `/api/v1/server/endpoints`, Bonjour TXT, and pairing responses. The client decodes it as optional so pre-v11.3.0 servers still pair, rejects a pairing whose reported identity conflicts with the identity reported by the paired address through unauthenticated `GET /api/v1/server/info`, and stores the resolved identity in the saved bookmark (`Packages/OpenVideoKit/Sources/OpenVideoCore/PairingServerIdentity.swift:1`, `Packages/OpenVideoKit/Sources/OpenVideoUI/AppEnvironment.swift:884`). See `contracts/deviations.md` for the required-versus-optional note.
 
 ## Endpoints
 

@@ -2,9 +2,9 @@
 
 This document tracks the work needed to ship the OpenVideo iOS client through TestFlight and the App Store. It is intentionally lightweight: trunk-based development, tag-driven releases, and a manual App Store submission boundary.
 
-**Legend:** `[ ]` open · `[x]` done and verified · `[!]` decision needed
+**Legend:** `[ ]` open · `[!]` decision needed
 
-**Last audited:** 2026-12-14 · API contract **v11.3.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 172 tests passing.
+**Last audited:** 2026-12-15 · API contract **v11.3.1** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 172 tests passing (re-verified 2026-12-15, 0 failures).
 
 **Current reality check:** the product surface is substantially built (browsing, playback, subtitles, PiP/AirPlay, background audio, images, direct downloads, server conversion, saved endpoints, StoreKit tips). The remaining v1.0 work is release engineering, App Store readiness, and a small server-compatibility closeout — not new player features.
 
@@ -29,16 +29,9 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 ---
 
-## 0. Decisions and Remaining Release Inputs
+## 0. Remaining Release Inputs
 
-Settled for v1.0:
-
-- `[x]` **Capability floor:** support `capability_version` **3 and newer**. Version 4 with `download_jobs` enables conversion; version 4 without the flag enables everything except conversion. Missing or `< 3` shows an unsupported-server update screen. Never gate on the package version. Full matrix in §1.
-- `[x]` **Demo server approach:** public HTTPS server with seeded read-only sample media and a manual URL + pairing PIN in the App Review notes. No bundled demo mode and no Bonjour-only demo.
-- `[x]` **Tip products:** `openvideo.tip.coffee` is a $9.99/month auto-renewable subscription; `openvideo.tip.annual` is a $99 one-time consumable. Both are voluntary, unlock nothing, and fund app/server development.
-- `[x]` **Beta tags:** `v1.0.0-beta.N` goes to internal TestFlight only; `v1.0.0-rc.N` goes to internal plus external TestFlight/Beta review; `v1.0.0` is uploaded to TestFlight, verified, then manually submitted to App Store review. See §7.
-
-Remaining inputs (resolve before submission; they do not block client implementation):
+Settled decisions are recorded in §1 (capability floor), §5 (tip products), §6 (demo server), and §7 (beta tags).
 
 - `[ ]` Name the demo server owner/hostname and confirm the sample media and PIN rotation process.
 - `[ ]` Confirm who creates the App Store Connect products. The Account Holder must accept the Paid Apps agreement; an Admin or App Manager can create the IAPs.
@@ -48,7 +41,7 @@ Remaining inputs (resolve before submission; they do not block client implementa
 
 ## 1. P0 — Server Compatibility Closeout
 
-The transport and identity checks are implemented, and the client now tracks API contract **v11.3.0** (34 operations, 30 component schemas). The remaining closeout gaps are diagnostics, explicit 404 classification, and regression coverage.
+The transport and identity checks are implemented, and the client tracks API contract **v11.3.1** (34 operations, 30 component schemas; v11.3.1 is a documentation-only patch over v11.3.0). The remaining closeout gaps are diagnostics, explicit 404 classification, and regression coverage.
 
 ### iOS handoff — server contract
 
@@ -62,29 +55,34 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 #### Client contract status
 
-- `[x]` Audit and implement API contract v11.3.0; `contracts/gap-report.md` covers every operation and schema and `contracts/implementation-status.md` records file:line status.
-- `[x]` Keep the wire models and fixtures aligned with the contract, including required non-null browse `limit`.
 - `[ ]` Re-run the contract audit on every `contracts/openapi.yaml` change before merging or releasing.
 - `[ ]` Include the implemented contract version in the published client/server compatibility matrix.
 
-#### Server-agent confirmations
+#### Server confirmations — closed 2026-12-15
 
-- `[ ]` Do not add a `compatibility_floor` field. The floor is a client-side support decision (`capability_version` 3); the server reports its own integer `capability_version` (currently 4) and preserves the v3 contract.
-- `[ ]` Public `/api/v1/server/info` returns `server_id` (uuid5 of server name + hostname, stable across restarts, no legacy `id`) and agrees with `/api/v1/server/endpoints` and Bonjour TXT. Pairing responses (`PinResponse`, `PairedDeviceResponse`, `DeviceInfo`) do **not** carry `server_id`; the client must read it from `/info`. Renaming the server or hostname changes `server_id`.
-- `[ ]` Authenticated `/api/v1/server/endpoints` returns the exact shape above with a matching `server_id`, absolute URLs, and `kind` in `external|bonjour|lan`. The route is always registered; a 404 only means an older server lacks the route, not that the current server has no endpoints.
-- `[ ]` Fix `download_jobs` advertising: the server currently lists it unconditionally (`routes_server.py:113`) without probing ffmpeg/disk in `/info`. Gate it on operational conversion, or document that clients must treat `429`, `503 FFMPEG_UNAVAILABLE|DISK_LOW`, `415`, and `422` as expected create/poll responses.
-- `[ ]` Point any remaining `DOWNLOAD_CLIENT.md` references in the server repository and handoff at `contracts/openapi.yaml`; the OpenAPI download operation and its 202/200, polling, artifact, acknowledge, and cancel contracts are canonical.
+`contracts/openapi.yaml` already answers the following, so they need no server round-trip:
 
-- `[x]` Call authenticated `GET /api/v1/server/endpoints` after pairing and on reconnect.
-- `[x]` Persist returned candidates and try them in priority order.
-- `[x]` Probe unauthenticated `serverInfo()` and compare `serverId` before sending the paired bearer token.
-- `[x]` Guarantee a paired bookmark persists `server_id`: backfill it from `/api/v1/server/info` when `PairResponse.serverId` is absent, then reconcile it with `/api/v1/server/endpoints`.
-- `[x]` Legacy bookmarks without `server_id`: probe the saved manual endpoint first, adopt and persist its `server_id`, and do not send the bearer token to advertised candidates while identity is still unknown; if the manual probe fails, surface the connection failure so the user can re-pair.
-- `[x]` Fall back to the manually entered host/port.
-- `[ ]` Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level.
-- `[ ]` Add regression tests for: endpoint decode, 404 fallback, `serverId` mismatch rejection, malformed/duplicate URLs, and candidate ordering.
+- `capability_version` is a required integer on `ServerInfo`; the contract has no `compatibility_floor` field. The support floor is the client-side decision `capability_version` 3.
+- `ServerInfo` requires `server_id`, `version`, `capability_version`, `capabilities`, and `audio_capabilities`.
+- `ServerEndpoints` requires `server_id` and `endpoints`; endpoint `kind` values are fixed by the contract to `external`, `bonjour`, and `lan`.
+- Contract v11.3.0 requires `server_id` on `PinResponse` and `PairedDeviceResponse`.
+
+Confirmed with the server (2026-12-15):
+
+- `server_id` is present on both pairing responses (`PinResponse` and `PairedDeviceResponse`).
+- `server_id` is stable and consistent across `/api/v1/server/info`, `/api/v1/server/endpoints`, Bonjour TXT, and pairing responses.
+- The server still advertises `download_jobs` unconditionally. The contract documents `429`, `503 FFMPEG_UNAVAILABLE|DISK_LOW`, `415`, and `422` on the download create and poll operations as expected responses, and the client already handles them.
+- The server repository points every download reference at `contracts/openapi.yaml` (commit `bf34353`); `DOWNLOAD_CLIENT.md` is a non-normative companion guide. The OpenAPI download operation and its 202/200, polling, artifact, acknowledge, and cancel contracts are canonical.
+
+#### Open client gaps
+
+- `[ ]` Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level. `AppEnvironment.mergingAdvertisedEndpoints` still uses `try?` and drops every failure without classification or logging.
+- `[ ]` Add regression tests for: 404 fallback, malformed/duplicate URLs, and candidate ordering. Endpoint decode/kind mapping and pairing mismatch rejection already have coverage.
 - `[ ]` Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record.
-- `[x]` Handle documented conversion failures: `415` unsupported media, `422` probe/profile failure, `429` queue/device limit, `503 FFMPEG_UNAVAILABLE|DISK_LOW`, and `410 EXPIRED`; expose retry rather than polling forever.
+- `[ ]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. No mismatch logging exists anywhere under `Packages/OpenVideoKit/Sources`.
+- `[ ]` Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered.
+- `[ ]` Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix.
+- `[ ]` Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered.
 
 ### Capability negotiation
 
@@ -97,19 +95,8 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 | `3` | Browse, direct/HLS playback, subtitles, images, and direct downloads; conversion hidden; non-blocking update notice |
 | missing or `< 3` | Unsupported: show a server-update screen; do not attempt unsupported API calls |
 
-- `[x]` Read `version` and `capability_version` from `GET /api/v1/server/info` after pairing.
-- `[x]` Hide convert-and-download (`download_jobs`) when `capability_version < 4`.
-- `[x]` Require both `capability_version >= 4` and the `download_jobs` capability.
-- `[ ]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver.
-- `[ ]` Add focused tests for: version < 4, version >= 4 without `download_jobs`, and version >= 4 with `download_jobs`.
-- `[ ]` Add the unsupported-server path for missing or `< 3` without crashing, and verify it in the release QA matrix.
-
 ### Convert-and-download
 
-- `[x]` `POST /api/v1/downloads` handles 202 (new job) and 200 (reused active job).
-- `[x]` Poll job JSON; do not hold the create request open.
-- `[x]` Cover ready, queued, converting, expired, rate-limit, and resume paths in storage tests.
-- `[ ]` Add API-level regression tests for both 202 and 200 create responses.
 - `[ ]` Publish the client/server compatibility matrix: implemented API contract version, supported endpoints, capability floor, and graceful degradation.
 
 ---
@@ -133,11 +120,11 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 ## 3. P0 — Versioning
 
-- `[x]` `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` are build settings (currently `0.1.0` / `1`).
+Build settings already exist (`MARKETING_VERSION` `0.7.0`, `CURRENT_PROJECT_VERSION` `1`). The remaining work is to derive both from the release tag in CI and stop committing manual bumps.
+
 - `[ ]` Derive `CFBundleShortVersionString` from the tag, stripping the leading `v`.
 - `[ ]` Derive `CFBundleVersion` from a monotonic CI counter with a documented offset, such as `github.run_number + 1000`.
 - `[ ]` Document that the build counter must never reset.
-- `[x]` Define beta tag behavior and its TestFlight mapping (see §7).
 - `[ ]` Stop committing manual version bumps.
 - `[ ]` Verify App Store Connect accepts the generated marketing version and build number.
 
@@ -158,7 +145,6 @@ xcodebuild archive \
 - `[ ]` Add `PrivacyInfo.xcprivacy` with collected-data and required-reason API declarations.
 - `[ ]` Audit for required-reason APIs such as `UserDefaults`, file timestamps, and disk-space checks.
 - `[ ]` Set `ITSAppUsesNonExemptEncryption` to `NO` if only standard HTTPS is used.
-- `[x]` Local network and Bonjour usage descriptions are present in `Info.plist`.
 - `[ ]` Audit third-party dependencies (for example GRDB) for privacy manifests.
 - `[ ]` Publish a privacy policy and support page.
 - `[ ]` Complete App Store privacy nutrition labels.
@@ -172,7 +158,7 @@ xcodebuild archive \
 - `[ ]` Enroll in the Apple Developer Program.
 - `[ ]` Complete paid apps agreements, tax, and banking setup.
 - `[ ]` Create the App Store Connect app record with bundle ID `org.openvideo.ios` and an SKU.
-- `[ ]` Create the App Store distribution certificate and provisioning profile.
+- `[ ]` Create an App Store distribution certificate and provisioning profile.
 - `[ ]` Create an App Store Connect API key for CI uploads.
 - `[ ]` Store signing secrets in a protected `production` GitHub Environment.
 - `[ ]` Document certificate, profile, and API-key renewal/rotation.
@@ -184,7 +170,6 @@ xcodebuild archive \
 - `[ ]` Add IAP display names, descriptions, localized renewal terms, and review screenshots. The coffee screen must state that it renews monthly until canceled and can be managed in App Store settings; the annual product must state that it is a one-time contribution.
 - `[ ]` Update `TipStore` copy and comments to match the subscription/consumable split, and add a StoreKit configuration for local sandbox testing.
 - `[ ]` Confirm the products are created by the intended App Store Connect owner before uploading the first build.
-- `[x]` App icon assets are present.
 - `[ ]` Prepare required iPhone and iPad screenshots.
 - `[ ]` Write the description, keywords, category, age rating, copyright, support URL, and privacy policy URL.
 - `[ ]` Set App Store availability to the United States only for v1.0.
@@ -289,9 +274,6 @@ Not v1.0 blockers; do not delay TestFlight for these.
 
 ## 12. Definition of Done for v1.0
 
-- `[x]` Apache-2.0 license and project hygiene files are present.
-- `[x]` Core server compatibility is implemented: capability gating, endpoint advertisement, identity verification, and convert-and-download.
-- `[x]` API contract v11.3.0 is implemented; gap, status, and deviation documents are current with no blocking client work.
 - `[ ]` Re-audit the release candidate against the latest `contracts/openapi.yaml` before tagging `v1.0.0`.
 - `[ ]` Server compatibility has explicit logging, 404 handling, and regression tests.
 - `[ ]` The default branch is protected and required CI passes on a clean checkout.
