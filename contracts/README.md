@@ -2,7 +2,7 @@
 
 `contracts/openapi.yaml` is the canonical API contract, owned by the server
 team. This client implements it and does not redefine it. The currently
-implemented contract version is **v11.3.1**, recorded in
+implemented contract version is **v11.4.0**, recorded in
 `implementation-status.md`.
 
 ## Document roles

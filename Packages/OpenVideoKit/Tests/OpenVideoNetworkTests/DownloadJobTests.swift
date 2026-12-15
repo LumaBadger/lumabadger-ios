@@ -337,4 +337,75 @@ final class DownloadJobTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
     }
+
+    func testFFmpegUnavailableErrorSignalsReadinessLoss() async throws {
+        MockURLProtocol.handler = { request in
+            self.respond(
+                request,
+                status: 503,
+                json: """
+                {"error": {"code": "FFMPEG_UNAVAILABLE", "message": "ffmpeg is not installed", "details": null}}
+                """
+            )
+        }
+
+        do {
+            _ = try await makeClient().createDownloadJob(mediaID: "media-1")
+            XCTFail("Expected a conversion-unavailable error")
+        } catch let error as DownloadJobError {
+            XCTAssertEqual(error.status, 503)
+            XCTAssertEqual(error.code, "FFMPEG_UNAVAILABLE")
+            XCTAssertTrue(error.isConversionUnavailable)
+            XCTAssertTrue(error.isConversionReadinessLost)
+        }
+    }
+
+    func testDiskLowErrorSignalsReadinessLoss() async throws {
+        MockURLProtocol.handler = { request in
+            self.respond(
+                request,
+                status: 503,
+                json: """
+                {"error": {"code": "DISK_LOW", "message": "Not enough free disk space", "details": null}}
+                """
+            )
+        }
+
+        do {
+            _ = try await makeClient().createDownloadJob(mediaID: "media-1")
+            XCTFail("Expected a conversion-unavailable error")
+        } catch let error as DownloadJobError {
+            XCTAssertEqual(error.status, 503)
+            XCTAssertEqual(error.code, "DISK_LOW")
+            XCTAssertTrue(error.isConversionUnavailable)
+            XCTAssertTrue(error.isConversionReadinessLost)
+        }
+    }
+
+    func testQueueFullErrorDoesNotSignalReadinessLoss() async throws {
+        MockURLProtocol.handler = { request in
+            self.respond(
+                request,
+                status: 429,
+                json: """
+                {"error": {"code": "QUEUE_FULL", "message": "Queue full", "details": null}}
+                """
+            )
+        }
+
+        do {
+            _ = try await makeClient().createDownloadJob(mediaID: "media-1")
+            XCTFail("Expected a queue-full error")
+        } catch let error as DownloadJobError {
+            XCTAssertFalse(error.isConversionReadinessLost)
+        }
+    }
+
+    func testReadinessLossRecognizesOnlyReadinessCodes() {
+        XCTAssertTrue(ConversionReadiness.isReadinessLoss(code: "FFMPEG_UNAVAILABLE"))
+        XCTAssertTrue(ConversionReadiness.isReadinessLoss(code: "DISK_LOW"))
+        XCTAssertFalse(ConversionReadiness.isReadinessLoss(code: "QUEUE_FULL"))
+        XCTAssertFalse(ConversionReadiness.isReadinessLoss(code: "EXPIRED"))
+        XCTAssertFalse(ConversionReadiness.isReadinessLoss(code: nil))
+    }
 }

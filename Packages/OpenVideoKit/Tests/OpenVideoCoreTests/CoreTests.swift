@@ -393,4 +393,24 @@ final class OfflineDownloadPlanTests: XCTestCase {
         XCTAssertEqual(plan.action, .unavailable)
         XCTAssertEqual(plan.quality, .original)
     }
+
+    func testRenditionRequiresDownloadJobSupport() {
+        let playable = OfflineDownloadPlan(
+            item: playableVideo,
+            requestedQuality: .p720,
+            supportsDownloadJobs: false,
+            supportsQualityRenditions: true
+        )
+        XCTAssertEqual(playable.action, .directDownload)
+        XCTAssertEqual(playable.quality, .original)
+
+        let unsupported = OfflineDownloadPlan(
+            item: unsupportedVideo,
+            requestedQuality: .p720,
+            supportsDownloadJobs: false,
+            supportsQualityRenditions: true
+        )
+        XCTAssertEqual(unsupported.action, .unavailable)
+        XCTAssertEqual(unsupported.quality, .original)
+    }
 }

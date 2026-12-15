@@ -35,6 +35,13 @@ public struct DownloadJobError: Error, LocalizedError, Sendable {
         status == 503 && (code == nil || code == "FFMPEG_UNAVAILABLE" || code == "DISK_LOW")
     }
 
+    /// Whether the server reported that offline conversion is no longer
+    /// operational. The advertised download capabilities are stale in that
+    /// case and need to be refreshed.
+    public var isConversionReadinessLost: Bool {
+        ConversionReadiness.isReadinessLoss(code: code)
+    }
+
     public var errorDescription: String? {
         if let message, !message.isEmpty {
             return message

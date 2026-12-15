@@ -18,6 +18,15 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     public private(set) var allowsCellularDownloads: Bool
     public var lastError: String?
 
+    /// Called when the server reports that offline conversion is no longer
+    /// operational. The advertised download capabilities are stale at that
+    /// point, so the owner refreshes them.
+    public var onConversionReadinessLost: (@MainActor @Sendable () -> Void)?
+
+    /// Supplies the free space available for downloads. The default reads the
+    /// capacity of the volume that holds the offline downloads.
+    public var availableCapacityProvider: (@MainActor () -> Int64?)?
+
     private let repository: OfflineMediaRepository
     private var session: URLSession!
     private var persistedProgress: [String: Int64] = [:]
@@ -225,6 +234,9 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             )
             refresh()
             lastError = message
+            if (error as? DownloadJobError)?.isConversionReadinessLost == true {
+                onConversionReadinessLost?()
+            }
         }
     }
 
@@ -421,11 +433,17 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                     try? startArtifactDownload(id: id, jobID: jobID)
                     return
                 case .failed, .canceled, .expired:
+                    if ConversionReadiness.isReadinessLoss(code: job.errorCode) {
+                        onConversionReadinessLost?()
+                    }
                     return
                 case .queued, .converting:
                     break
                 }
             } catch let error as DownloadJobError {
+                if error.isConversionReadinessLost {
+                    onConversionReadinessLost?()
+                }
                 if error.status == 404 || error.isExpired || error.isUnsupportedMedia
                     || error.isUnprocessableMedia || error.isQueueFull
                     || error.isConversionUnavailable {
@@ -549,6 +567,9 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     private func availableCapacity() -> Int64? {
+        if let availableCapacityProvider {
+            return availableCapacityProvider()
+        }
         guard let directory = try? OfflineStorage.downloadsDirectory(),
               let values = try? directory.resourceValues(
                   forKeys: [.volumeAvailableCapacityForImportantUsageKey]

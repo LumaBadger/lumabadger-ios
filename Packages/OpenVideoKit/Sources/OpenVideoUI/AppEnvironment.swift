@@ -144,14 +144,18 @@ public final class AppEnvironment {
         _ = Self.sharedURLCacheConfigured
         DownloadQuality.migrateLegacyDefaults()
         self.repository = database.map(BookmarkRepository.init(database:))
-        if let database {
-            self.downloads = DownloadManager(database: database)
-        } else {
-            self.downloads = nil
-        }
         self.tokenStore = tokenStore
         self.discovery = discovery
         self.deviceNameOverride = deviceName
+        if let database {
+            let manager = DownloadManager(database: database)
+            manager.onConversionReadinessLost = { [weak self] in
+                Task { await self?.refreshServerInfo() }
+            }
+            self.downloads = manager
+        } else {
+            self.downloads = nil
+        }
     }
 
     public static var defaultDeviceName: String {
@@ -597,6 +601,18 @@ public final class AppEnvironment {
         }
         guard shouldReconnect else { return }
         await connect(to: refreshed, silently: true)
+    }
+
+    /// Refreshes the advertised server capabilities without reconnecting.
+    ///
+    /// The server recomputes conversion readiness on every request, so the
+    /// cached capability list goes stale as soon as the server loses the
+    /// ability to transcode. The download manager reports that condition and
+    /// this refresh picks up the new list.
+    public func refreshServerInfo() async {
+        guard case .connected = connectionState, let client else { return }
+        guard let info = try? await client.serverInfo() else { return }
+        serverInfo = info
     }
 
     /// Probes each candidate concurrently but honors their priority order: a

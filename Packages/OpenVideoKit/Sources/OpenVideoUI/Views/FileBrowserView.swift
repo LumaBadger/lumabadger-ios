@@ -270,8 +270,8 @@ public struct FileBrowserView: View {
             } else if supported {
                 startDownload(item)
             } else {
-                downloadError = "This server downloads the original file. "
-                    + "\(item.name) is not in an AVFoundation-compatible container, so it cannot be played offline without server transcoding."
+                downloadError = "\(item.name) cannot be played offline right now. "
+                    + "The server cannot convert it for offline playback, either because conversion is temporarily unavailable or because this file is not supported."
             }
         } label: {
             Label(

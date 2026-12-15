@@ -16,7 +16,8 @@ public struct OfflineDownloadPlan: Equatable, Sendable {
         supportsDownloadJobs: Bool,
         supportsQualityRenditions: Bool
     ) {
-        let renditionRequired = item.kind == .video
+        let renditionRequired = supportsDownloadJobs
+            && item.kind == .video
             && requestedQuality != .original
             && supportsQualityRenditions
 
