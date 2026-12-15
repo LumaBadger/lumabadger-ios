@@ -1,0 +1,35 @@
+name: contract-audit
+
+on:
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "scripts/contract_audit.rb"
+      - ".github/workflows/contract-audit.yml"
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+    paths:
+      - "contracts/**"
+      - "scripts/contract_audit.rb"
+      - ".github/workflows/contract-audit.yml"
+
+jobs:
+  audit:
+    name: Audit contract coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run contract audit
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ruby scripts/contract_audit.rb --base "${{ github.event.pull_request.base.sha }}"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            ruby scripts/contract_audit.rb --base "${{ github.event.before }}"
+          else
+            ruby scripts/contract_audit.rb
+          fi

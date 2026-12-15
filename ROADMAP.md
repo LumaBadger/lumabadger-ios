@@ -55,7 +55,8 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 #### Client contract status
 
-- `[ ]` Re-run the contract audit on every `contracts/openapi.yaml` change before merging or releasing.
+The contract audit is enforced: `contracts/AUDIT.md` defines the procedure, `scripts/contract_audit.rb` checks version agreement, audit coverage, implemented status, and the change-coupled rule (a spec change must land with a refreshed `gap-report.md` and `implementation-status.md`), and `.github/workflows/contract-audit.yml` runs the gate on pull requests, pushes to `master`, and release tags.
+
 - `[ ]` Include the implemented contract version in the published client/server compatibility matrix.
 
 #### Server confirmations — closed 2026-12-15

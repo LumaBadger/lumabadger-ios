@@ -15,6 +15,8 @@ implemented contract version is **v11.3.1**, recorded in
   rows and file:line references.
 - `deviations.md`: unresolved spec ambiguities, evidence, client impact, and
   proposed server fixes.
+- `AUDIT.md`: the contract audit procedure and the automated gate that must
+  pass before any contract change is merged or released.
 
 ## Versioning
 
@@ -59,4 +61,6 @@ since the version recorded in `implementation-status.md`.
 5. Any spec problem goes to `deviations.md`, not a local workaround.
 6. Client re-audits every operation and schema and updates `gap-report.md` to
    final status before the contract work is complete.
+7. `ruby scripts/contract_audit.rb` must pass before the change is merged or
+   released. See `AUDIT.md` for the full procedure and the CI gate.
 
