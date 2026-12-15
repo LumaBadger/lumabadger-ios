@@ -366,8 +366,7 @@ public struct FileBrowserView: View {
             HStack(spacing: 12) {
                 MediaThumbnailView(
                     item: item,
-                    client: client,
-                    progress: watchProgress(for: item)
+                    client: client
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -397,6 +396,12 @@ public struct FileBrowserView: View {
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                    if let progress = watchProgress(for: item) {
+                        ProgressView(value: progress)
+                            .tint(.accentColor)
+                            .scaleEffect(x: 1, y: 0.6)
+                    }
                 }
 
                 Spacer(minLength: 0)
