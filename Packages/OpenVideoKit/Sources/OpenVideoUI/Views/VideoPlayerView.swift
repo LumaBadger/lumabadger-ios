@@ -180,6 +180,24 @@ public struct VideoPlayerView: View {
         }
     }
 
+    private var playbackStatusText: String? {
+        let modeText: String
+        switch controller.playbackMode {
+        case .direct:
+            modeText = "Direct stream"
+        case .hls:
+            modeText = "HLS session"
+        case nil:
+            guard controller.isLocalPlayback else { return nil }
+            modeText = "Local file"
+        }
+
+        guard let size = controller.videoSize, size.width > 0, size.height > 0 else {
+            return modeText
+        }
+        return "\(modeText) · \(Int(size.width))×\(Int(size.height))"
+    }
+
     private var controls: some View {
         VStack {
             HStack(spacing: 12) {
@@ -195,10 +213,19 @@ public struct VideoPlayerView: View {
 
                 Spacer()
 
-                Text(controller.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .foregroundStyle(.white)
+                VStack(spacing: 2) {
+                    Text(controller.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .foregroundStyle(.white)
+
+                    if let playbackStatusText {
+                        Text(playbackStatusText)
+                            .font(.caption2.weight(.medium))
+                            .lineLimit(1)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                }
 
                 Spacer()
 

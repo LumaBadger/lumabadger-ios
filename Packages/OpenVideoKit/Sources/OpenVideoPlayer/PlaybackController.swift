@@ -49,6 +49,8 @@ public final class PlaybackController {
     public private(set) var isPlaying = false
     public private(set) var isBuffering = false
     public private(set) var videoAspectRatio: Double?
+    /// Natural dimensions of the video currently presented by AVPlayer.
+    public private(set) var videoSize: CGSize?
     public private(set) var subtitles: [SubtitleTrack] = []
     public private(set) var selectedSubtitleID: String?
     public private(set) var cues: [SubtitleCue] = []
@@ -86,6 +88,16 @@ public final class PlaybackController {
 
     public var activeSubtitleText: String? {
         cues.last { $0.contains(currentTime) }?.text
+    }
+
+    /// Playback mode negotiated with the server, or nil for local files.
+    public var playbackMode: PlaybackMode? {
+        session?.mode
+    }
+
+    /// True when the media is played from a local file rather than the server.
+    public var isLocalPlayback: Bool {
+        localURL != nil
     }
 
     /// True when a subtitle track is selected and captions should be drawn.
@@ -970,6 +982,7 @@ public final class PlaybackController {
 
         if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0 {
             videoAspectRatio = Double(size.width / size.height)
+            videoSize = size
         }
         if duration <= 0, let itemDuration = player.currentItem?.duration.seconds,
            itemDuration.isFinite, itemDuration > 0 {
