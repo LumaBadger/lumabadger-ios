@@ -126,32 +126,26 @@ public final class BonjourDiscovery: @unchecked Sendable {
 
     private func txtMetadata(
         from result: NWBrowser.Result
-    ) -> (serverID: String?, version: String?, requiresPairing: Bool?) {
+    ) -> BonjourTXTRecord {
         guard case let .bonjour(txt) = result.metadata else {
-            return (nil, nil, nil)
+            return BonjourTXTRecord()
         }
-        func value(for key: String) -> String? {
-            guard let entry = txt.getEntry(for: key) else { return nil }
+        var entries: [String: String] = [:]
+        for key in BonjourTXTRecord.supportedKeys {
+            guard let entry = txt.getEntry(for: key) else { continue }
             switch entry {
             case let .string(string):
-                return string
+                entries[key] = string
             case let .data(data):
-                return String(data: data, encoding: .utf8)
+                entries[key] = String(data: data, encoding: .utf8)
             case .empty:
-                return ""
+                entries[key] = ""
             case .none:
-                return nil
+                continue
             @unknown default:
-                return nil
+                continue
             }
         }
-        let requiresPairing = value(for: "requires_auth").map {
-            ["1", "true", "yes"].contains($0.lowercased())
-        }
-        return (
-            value(for: "server_id"),
-            value(for: "version"),
-            requiresPairing
-        )
+        return BonjourTXTRecord(entries: entries)
     }
 }
