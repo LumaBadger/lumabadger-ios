@@ -69,6 +69,7 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
     case http(status: Int, code: String?, message: String?, details: [ValidationIssue]?, retryAfter: TimeInterval?)
     case decodingFailed(String)
     case transport(String)
+    case unsupportedServer(capabilityVersion: Int?)
 
     public var statusCode: Int? {
         guard case let .http(status, _, _, _, _) = self else { return nil }
@@ -99,6 +100,12 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
         statusCode == 404
     }
 
+    /// The server is older than the client can talk to.
+    public var isUnsupportedServer: Bool {
+        if case .unsupportedServer = self { return true }
+        return false
+    }
+
     public var errorDescription: String? {
         switch self {
         case .invalidBaseURL:
@@ -117,6 +124,11 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
             return "Could not read the server response: \(detail)"
         case let .transport(detail):
             return "Could not reach the server: \(detail)"
+        case let .unsupportedServer(capabilityVersion):
+            if let capabilityVersion {
+                return "This server reports capability version \(capabilityVersion), which this app cannot use. Update the server to continue."
+            }
+            return "This server did not report its capability version, which this app requires. Update the server to continue."
         }
     }
 }

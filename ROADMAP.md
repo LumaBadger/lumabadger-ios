@@ -4,7 +4,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 **Legend:** `[ ]` open · `[!]` decision needed
 
-**Last audited:** 2026-12-15 · API contract **v11.3.1** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 172 tests passing (re-verified 2026-12-15, 0 failures).
+**Last audited:** 2026-12-16 · API contract **v11.4.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 209 tests passing (re-verified 2026-12-16, 0 failures).
 
 **Current reality check:** the product surface is substantially built (browsing, playback, subtitles, PiP/AirPlay, background audio, images, direct downloads, server conversion, saved endpoints, StoreKit tips). The remaining v1.0 work is release engineering, App Store readiness, and a small server-compatibility closeout — not new player features.
 
@@ -21,7 +21,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 - **Scope rule:** Avoid GitFlow, `fastlane match`, semantic-release, and a full UI-test matrix unless a concrete need appears.
 - **Server compatibility rule:** Gate features on `capability_version` plus advertised capability flags, never on the server package version. See §1.
 - **Server endpoint discovery:** Bonjour TXT is limited to `server_id`, `version`, and `requires_auth`; it never advertises endpoint URLs. After pairing, fetch the authenticated `GET /api/v1/server/endpoints` list and verify its `server_id` before sending the bearer token. The endpoint API is the sole source of advertised URLs.
-- **API contract:** `contracts/openapi.yaml` (currently **v11.3.0**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
+- **API contract:** `contracts/openapi.yaml` (currently **v11.4.0**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
 - **Availability:** United States only for v1.0.
 - **Desktop:** Offer the app on Apple Silicon Macs as “Designed for iPad.”
 - **GitHub Release:** Not required for v1.0.
@@ -41,7 +41,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ## 1. P0 — Server Compatibility Closeout
 
-The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). The remaining closeout gaps are diagnostics, explicit 404 classification, and regression coverage.
+The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, and the unsupported-server path are implemented; the remaining closeout gaps are the reused-download-job regression test and publishing the compatibility matrix.
 
 ### iOS handoff — server contract
 
@@ -82,7 +82,7 @@ Confirmed with the server (2026-12-15):
 - `[x]` Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record. `BonjourTXTRecord` reads only `server_id`, `version`, and `requires_auth`, and `BonjourTXTRecordTests` proves that endpoint URLs carried in a TXT record are ignored.
 - `[x]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. `ServerCapabilityCompatibility` compares `capability_version` against the client floor (3) and the implemented capability version (6), and `ServerDiagnostics` records the server `version` and `capability_version` whenever the client stores server info.
 - `[x]` Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered. `ServerCapabilityVersionTests` covers the support floor, direct downloads without conversion, and the version-4 conversion gate.
-- `[ ]` Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix.
+- `[x]` Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix. `serverInfo()` decodes a lenient compatibility probe first and throws `APIError.unsupportedServer` when `capability_version` is missing or below the client floor; pairing and connect both surface the server-update screen (`ServerUpdateRequiredView`) with a retry action instead of crashing or issuing unsupported API calls. `UnsupportedServerTests` and `UnsupportedServerConnectionTests` cover the network and UI paths, and §8 lists the manual check.
 - `[ ]` Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered.
 
 ### Capability negotiation
@@ -222,6 +222,7 @@ xcodebuild archive \
   - `[ ]` Direct download, converted download, pause/resume, Wi-Fi-only, expired-job retry, offline playback.
   - `[ ]` StoreKit sandbox: $9.99 monthly subscription purchase, renewal disclosure, manage/cancel path, and $99 one-time tip; no feature gating.
   - `[ ]` Capability matrix: `capability_version` 4 with and without `download_jobs`, version 3 core-only, and missing/`< 3` shows the update screen.
+  - `[ ]` Unsupported-server path: pair and connect against a server reporting `capability_version` 2, or omitting it; the update screen appears, no playback or download calls are made, and "Try Again" recovers after the server is updated.
   - `[ ]` Endpoint API identity check: matching `server_id`, mismatched `server_id`, 404 fallback, and malformed endpoint entries.
 - `[ ]` Verify VoiceOver, Dynamic Type, dark mode, and all supported orientations.
 - `[ ]` Run external TestFlight testing and Beta App Review if needed.

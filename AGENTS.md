@@ -195,6 +195,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 - User address changes in Settings must not require re-pairing. Adding, editing, selecting, or removing an address persists the bookmark and reconnects only when the active address changes.
 - Treat HTTP 404 from authenticated `GET /api/v1/server/endpoints` as “no advertised endpoints,” not an error. Other failures fall back to Bonjour, manual, or the last known candidate; do not invent a local workaround.
 - Compare the server's `capability_version` with the client floor (`capability_version` 3) and never with package semver. `ServerCapabilityCompatibility` owns that decision. When the server does not meet the client's requirements, record its `version` and `capability_version` through `ServerDiagnostics` so support can correlate the two; never log tokens or paired URLs.
+- When `capability_version` is missing or below the client floor, `GET /api/v1/server/info` fails with `APIError.unsupportedServer`, and the app shows the server-update screen (`ServerUpdateRequiredView`) with a retry action instead of issuing unsupported API calls. Decode the lenient `ServerInfoCompatibilityProbe` before the strict `ServerInfo`; keep `ServerInfo.capabilityVersion` required, and treat a payload that does not identify a server as a decoding failure.
 
 ### 4.8 API Contract & Wire Compatibility
 

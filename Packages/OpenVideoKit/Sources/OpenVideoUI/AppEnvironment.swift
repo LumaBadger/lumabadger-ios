@@ -13,12 +13,14 @@ public enum ConnectionState: Equatable, Sendable {
     case connecting(URL)
     case connected(ServerBookmark)
     case failed(String)
+    case unsupportedServer(String)
 }
 
 private enum ConnectionAttemptResult {
     case success(bookmark: ServerBookmark, client: OpenVideoAPIClient, info: ServerInfo)
     case identityMismatch
     case unauthorized(Error)
+    case unsupportedServer(Error)
     case failure(Error)
 }
 
@@ -108,12 +110,18 @@ public final class AppEnvironment {
     public private(set) var downloads: DownloadManager?
     public private(set) var isDiscovering = false
     public private(set) var needsRePairing = false
+    public private(set) var unsupportedServerBookmark: ServerBookmark?
     public private(set) var historyRevision = 0
     public var banner: String?
 
     private let repository: BookmarkRepository?
     private let deviceNameOverride: String?
     private let tokenStore: any TokenStore
+    /// Creates the sessions used to probe servers. Tests replace it to stub
+    /// network traffic.
+    internal var sessionProvider: (URLSessionConfiguration) -> URLSession = { configuration in
+        URLSession(configuration: configuration)
+    }
     private let discovery: BonjourDiscovery
     private let resolver = BonjourResolver()
     private var discoveryTask: Task<Void, Never>?
@@ -443,6 +451,7 @@ public final class AppEnvironment {
         var lastError: Error?
         var sawIdentityMismatch = false
         var sawUnauthorized = false
+        var sawUnsupportedServer = false
 
         if bookmark.serverID == nil, token != nil,
            let manual = bookmark.endpoints.first(where: { $0.kind == .manual }) {
@@ -499,6 +508,7 @@ public final class AppEnvironment {
                     reloadBookmarks()
                     activeServer = bookmark
                     needsRePairing = false
+                    unsupportedServerBookmark = nil
                     connectionState = .connected(bookmark)
                     banner = nil
                     return
@@ -512,6 +522,11 @@ public final class AppEnvironment {
                     if bookmark.serverID != nil {
                         break connectionLoop
                     }
+
+                case let .unsupportedServer(error):
+                    sawUnsupportedServer = true
+                    lastError = error
+                    break connectionLoop
 
                 case let .failure(error):
                     lastError = error
@@ -535,6 +550,17 @@ public final class AppEnvironment {
         client = nil
         downloads?.updateClient(nil)
         serverInfo = nil
+
+        if sawUnsupportedServer {
+            activeServer = nil
+            needsRePairing = false
+            unsupportedServerBookmark = bookmark
+            let message = lastError?.localizedDescription
+                ?? "This server is too old for this app. Update the server to continue."
+            connectionState = .unsupportedServer(message)
+            banner = nil
+            return
+        }
 
         if sawUnauthorized {
             activeServer = bookmark
@@ -624,6 +650,30 @@ public final class AppEnvironment {
         }
     }
 
+    /// Reads the server info of a paired client. An unsupported server is
+    /// surfaced instead of being paired with.
+    private func readServerInfo(
+        using client: OpenVideoAPIClient,
+        bookmark: ServerBookmark
+    ) async throws -> ServerInfo? {
+        do {
+            return try await client.serverInfo()
+        } catch let error as APIError where error.isUnsupportedServer {
+            unsupportedServerBookmark = bookmark
+            connectionState = .unsupportedServer(error.localizedDescription)
+            banner = nil
+            throw error
+        } catch {
+            return nil
+        }
+    }
+
+    /// Retries the connection to a server that asked for an update.
+    public func retryUnsupportedServer() async {
+        guard let bookmark = unsupportedServerBookmark else { return }
+        await connect(to: bookmark)
+    }
+
     /// Probes each candidate concurrently but honors their priority order: a
     /// faster lower-priority success is only used once every higher-priority
     /// address has failed.
@@ -692,6 +742,10 @@ public final class AppEnvironment {
             return endpoint
         }
 
+        let unsupported = resolved.first { _, result in
+            if case .unsupportedServer = result { return true }
+            return false
+        }
         let unauthorized = resolved.first { _, result in
             if case .unauthorized = result { return true }
             return false
@@ -705,7 +759,8 @@ public final class AppEnvironment {
             return false
         }
 
-        let result = unauthorized?.1
+        let result = unsupported?.1
+            ?? unauthorized?.1
             ?? mismatch?.1
             ?? failure?.1
             ?? .failure(AppEnvironmentError.noReachableEndpoint)
@@ -745,6 +800,8 @@ public final class AppEnvironment {
             connected.serverID = info.serverID
             connected.lastUsedAt = Date()
             return .success(bookmark: connected, client: client, info: info)
+        } catch let error as APIError where error.isUnsupportedServer {
+            return .unsupportedServer(error)
         } catch let error as APIError where error.isUnauthorized {
             return .unauthorized(error)
         } catch {
@@ -767,6 +824,7 @@ public final class AppEnvironment {
         serverInfo = nil
         activeServer = nil
         needsRePairing = false
+        unsupportedServerBookmark = nil
         connectionState = .disconnected
     }
 
@@ -787,7 +845,7 @@ public final class AppEnvironment {
         configuration.timeoutIntervalForResource = 6
         return OpenVideoAPIClient(
             configuration: APIConfiguration(baseURL: baseURL),
-            session: URLSession(configuration: configuration)
+            session: sessionProvider(configuration)
         )
     }
 
@@ -951,7 +1009,7 @@ public final class AppEnvironment {
         let client = makeClient(
             configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
         )
-        let info = try? await client.serverInfo()
+        let info = try await readServerInfo(using: client, bookmark: bookmark)
         guard PairingServerIdentity.isConsistent(
             pairingServerID: response.serverID,
             probedServerID: info?.serverID
@@ -975,6 +1033,7 @@ public final class AppEnvironment {
         reloadBookmarks()
         activeServer = bookmark
         needsRePairing = false
+        unsupportedServerBookmark = nil
         connectionState = .connected(bookmark)
         banner = nil
     }
@@ -996,7 +1055,7 @@ public final class AppEnvironment {
         let client = makeClient(
             configuration: APIConfiguration(baseURL: updated.baseURL, token: response.clientToken)
         )
-        let info = try? await client.serverInfo()
+        let info = try await readServerInfo(using: client, bookmark: updated)
         guard PairingServerIdentity.isConsistent(
             pairingServerID: response.serverID,
             probedServerID: info?.serverID

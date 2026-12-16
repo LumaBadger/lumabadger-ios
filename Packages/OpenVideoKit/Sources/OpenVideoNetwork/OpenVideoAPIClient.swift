@@ -105,8 +105,27 @@ public struct OpenVideoAPIClient: Sendable {
 
     // MARK: - Endpoints
 
+    /// Reads the server info.
+    ///
+    /// A server that reports no `capability_version`, or one below the client's
+    /// floor, cannot be used by this client. The client refuses to talk to it
+    /// instead of failing later on an unsupported operation.
     public func serverInfo() async throws -> ServerInfo {
-        try await send(try request("GET", path: "api/v1/server/info"), as: ServerInfo.self)
+        let (data, _) = try await perform(try request("GET", path: "api/v1/server/info"))
+        let decoder = makeDecoder()
+        guard let probe = try? decoder.decode(ServerInfoCompatibilityProbe.self, from: data),
+              probe.identifiesServer
+        else {
+            throw APIError.decodingFailed("The server info response could not be read.")
+        }
+        guard ServerCapabilityCompatibility.isSupported(capabilityVersion: probe.capabilityVersion) else {
+            throw APIError.unsupportedServer(capabilityVersion: probe.capabilityVersion)
+        }
+        do {
+            return try decoder.decode(ServerInfo.self, from: data)
+        } catch {
+            throw APIError.decodingFailed(String(describing: error))
+        }
     }
 
     /// Fetches the endpoints advertised by the server.

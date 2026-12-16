@@ -11,7 +11,11 @@ public struct BrowseTabView: View {
     public var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if let client = app.client, let server = app.activeServer {
+                if case let .unsupportedServer(message) = app.connectionState {
+                    ServerUpdateRequiredView(message: message) {
+                        Task { await app.retryUnsupportedServer() }
+                    }
+                } else if let client = app.client, let server = app.activeServer {
                     FileBrowserView(client: client, location: .path("/"))
                         .id(server.id)
                 } else {
