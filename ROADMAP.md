@@ -41,7 +41,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ## 1. P0 — Server Compatibility Closeout
 
-The transport and identity checks are implemented, and the client tracks API contract **v11.3.1** (34 operations, 30 component schemas; v11.3.1 is a documentation-only patch over v11.3.0). The remaining closeout gaps are diagnostics, explicit 404 classification, and regression coverage.
+The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). The remaining closeout gaps are diagnostics, explicit 404 classification, and regression coverage.
 
 ### iOS handoff — server contract
 
@@ -80,7 +80,7 @@ Confirmed with the server (2026-12-15):
 - `[x]` Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level. `AppEnvironment.mergingAdvertisedEndpoints` classifies 404 as “no advertised endpoints” and logs every other failure at debug level through `ServerDiagnostics`.
 - `[x]` Add regression tests for: 404 fallback, malformed/duplicate URLs, and candidate ordering. `AdvertisedEndpointLookup` and `AdvertisedEndpointMerger` are covered by `AdvertisedEndpointTests`; endpoint decode/kind mapping and pairing mismatch rejection already have coverage.
 - `[x]` Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record. `BonjourTXTRecord` reads only `server_id`, `version`, and `requires_auth`, and `BonjourTXTRecordTests` proves that endpoint URLs carried in a TXT record are ignored.
-- `[ ]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. No mismatch logging exists anywhere under `Packages/OpenVideoKit/Sources`.
+- `[x]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. `ServerCapabilityCompatibility` compares `capability_version` against the client floor (3) and the implemented capability version (6), and `ServerDiagnostics` records the server `version` and `capability_version` whenever the client stores server info.
 - `[ ]` Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered.
 - `[ ]` Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix.
 - `[ ]` Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered.

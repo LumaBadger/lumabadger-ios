@@ -16,4 +16,27 @@ public enum ServerDiagnostics {
     public static func logEndpointLookupFailure(_ error: Error) {
         logger.debug("Advertised endpoint lookup failed: \(error.localizedDescription, privacy: .public)")
     }
+
+    /// The server does not meet the client's capability requirements. The
+    /// server version and capability version are recorded for support.
+    public static func logCapabilityMismatch(
+        serverVersion: String?,
+        capabilityVersion: Int?,
+        reason: String
+    ) {
+        logger.notice(
+            "Capability mismatch: server version \(serverVersion ?? "unknown", privacy: .public), capability_version \(capabilityVersion.map(String.init) ?? "missing", privacy: .public). \(reason, privacy: .public)"
+        )
+    }
+
+    /// The server is supported but older than the capability version the
+    /// client was built against.
+    public static func logOlderCapabilityVersion(
+        serverVersion: String?,
+        capabilityVersion: Int?
+    ) {
+        logger.debug(
+            "Older server: version \(serverVersion ?? "unknown", privacy: .public), capability_version \(capabilityVersion.map(String.init) ?? "missing", privacy: .public)."
+        )
+    }
 }

@@ -490,7 +490,7 @@ public final class AppEnvironment {
 
                     self.client = success.client
                     downloads?.updateClient(success.client)
-                    self.serverInfo = success.info
+                    self.updateServerInfo(success.info)
                     bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: success.client)
 
                     guard generation == connectionGeneration else { return }
@@ -586,7 +586,7 @@ public final class AppEnvironment {
         if case .connected = connectionState, let client {
             do {
                 let info = try await client.serverInfo()
-                serverInfo = info
+                updateServerInfo(info)
                 return
             } catch {
                 // Fall through and reconnect through the refreshed candidates.
@@ -612,7 +612,16 @@ public final class AppEnvironment {
     public func refreshServerInfo() async {
         guard case .connected = connectionState, let client else { return }
         guard let info = try? await client.serverInfo() else { return }
+        updateServerInfo(info)
+    }
+
+    /// Stores the server info and records the server version and capability
+    /// version when the server does not meet the client's requirements.
+    private func updateServerInfo(_ info: ServerInfo?) {
         serverInfo = info
+        if let info {
+            ServerCapabilityCompatibility.logMismatchIfNeeded(serverInfo: info)
+        }
     }
 
     /// Probes each candidate concurrently but honors their priority order: a
@@ -959,7 +968,7 @@ public final class AppEnvironment {
 
         self.client = client
         downloads?.updateClient(client)
-        serverInfo = info
+        updateServerInfo(info)
         bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
 
         try repository?.save(bookmark)
@@ -1004,7 +1013,7 @@ public final class AppEnvironment {
 
         self.client = client
         downloads?.updateClient(client)
-        serverInfo = info
+        updateServerInfo(info)
         updated = await mergingAdvertisedEndpoints(into: updated, using: client)
 
         try repository?.save(updated)
