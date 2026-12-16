@@ -4,7 +4,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 **Legend:** `[ ]` open · `[!]` decision needed
 
-**Last audited:** 2026-12-16 · API contract **v11.4.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 209 tests passing (re-verified 2026-12-16, 0 failures).
+**Last audited:** 2026-12-16 · API contract **v11.4.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 210 tests passing (re-verified 2026-12-16, 0 failures).
 
 **Current reality check:** the product surface is substantially built (browsing, playback, subtitles, PiP/AirPlay, background audio, images, direct downloads, server conversion, saved endpoints, StoreKit tips). The remaining v1.0 work is release engineering, App Store readiness, and a small server-compatibility closeout — not new player features.
 
@@ -41,7 +41,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ## 1. P0 — Server Compatibility Closeout
 
-The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, and the unsupported-server path are implemented; the remaining closeout gaps are the reused-download-job regression test and publishing the compatibility matrix.
+The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the remaining closeout gap is publishing the compatibility matrix.
 
 ### iOS handoff — server contract
 
@@ -83,7 +83,7 @@ Confirmed with the server (2026-12-15):
 - `[x]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. `ServerCapabilityCompatibility` compares `capability_version` against the client floor (3) and the implemented capability version (6), and `ServerDiagnostics` records the server `version` and `capability_version` whenever the client stores server info.
 - `[x]` Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered. `ServerCapabilityVersionTests` covers the support floor, direct downloads without conversion, and the version-4 conversion gate.
 - `[x]` Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix. `serverInfo()` decodes a lenient compatibility probe first and throws `APIError.unsupportedServer` when `capability_version` is missing or below the client floor; pairing and connect both surface the server-update screen (`ServerUpdateRequiredView`) with a retry action instead of crashing or issuing unsupported API calls. `UnsupportedServerTests` and `UnsupportedServerConnectionTests` cover the network and UI paths, and §8 lists the manual check.
-- `[ ]` Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered.
+- `[x]` Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered. `DownloadJobTests.testCreateJobDecodesReusedActiveJobFromStatus200` posts to `/api/v1/downloads`, asserts the request body, and checks that the `200` response body decodes into the reused job with its status, progress, size, and expiry.
 
 ### Capability negotiation
 

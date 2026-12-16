@@ -129,6 +129,40 @@ final class DownloadJobTests: XCTestCase {
         XCTAssertEqual(job.expiresAt, Date(timeIntervalSince1970: 1_700_000_000))
     }
 
+    func testCreateJobDecodesReusedActiveJobFromStatus200() async throws {
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/downloads")
+            let body = try XCTUnwrap(self.bodyData(from: request))
+            let object = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: body) as? [String: Any]
+            )
+            XCTAssertEqual(object["media_id"] as? String, "media-1")
+            return self.respond(
+                request,
+                status: 200,
+                headers: ["Location": "/api/v1/downloads/job-existing"],
+                json: self.jobJSON(
+                    id: "job-existing",
+                    status: "converting",
+                    progress: 0.25,
+                    sizeBytes: 524_288,
+                    readyAt: nil,
+                    expiresAt: 1_700_000_000
+                )
+            )
+        }
+
+        let job = try await makeClient().createDownloadJob(mediaID: "media-1")
+
+        XCTAssertEqual(job.id, "job-existing")
+        XCTAssertEqual(job.mediaID, "media-1")
+        XCTAssertEqual(job.status, .converting)
+        XCTAssertEqual(job.progress ?? -1, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(job.sizeBytes, 524_288)
+        XCTAssertEqual(job.expiresAt, Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
     func testOriginalQualityOmitsQualityFromRequest() async throws {
         MockURLProtocol.handler = { request in
             let body = try XCTUnwrap(self.bodyData(from: request))
