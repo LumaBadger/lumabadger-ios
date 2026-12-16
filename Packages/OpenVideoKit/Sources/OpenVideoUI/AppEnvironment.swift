@@ -1022,44 +1022,15 @@ public final class AppEnvironment {
         into bookmark: ServerBookmark,
         using client: OpenVideoAPIClient
     ) async -> ServerBookmark {
-        let response: ServerEndpointsResponse
-        do {
-            response = try await client.serverEndpoints()
-        } catch let error as APIError where error.isNotFound {
+        switch await AdvertisedEndpointLookup.lookup(using: client) {
+        case .advertised(let response):
+            return AdvertisedEndpointMerger.merged(into: bookmark, advertised: response)
+        case .noneAdvertised:
             ServerDiagnostics.logNoAdvertisedEndpoints()
             return bookmark
-        } catch {
+        case .failed(let error):
             ServerDiagnostics.logEndpointLookupFailure(error)
             return bookmark
         }
-
-        var updated = bookmark
-        if let currentServerID = updated.serverID,
-           response.serverID != currentServerID {
-            return bookmark
-        }
-        if updated.serverID == nil {
-            updated.serverID = response.serverID
-        }
-
-        let activeURL = updated.baseURL
-        for advertised in response.endpoints {
-            let candidate = advertised.model()
-            if candidate.kind == .external, candidate.url.scheme?.lowercased() != "https" {
-                continue
-            }
-            updated.addEndpoint(
-                url: candidate.url,
-                kind: candidate.kind,
-                label: candidate.label,
-                addedByUser: false
-            )
-        }
-        if let active = updated.endpoints.first(where: { $0.url == activeURL }) {
-            _ = updated.setActiveEndpoint(id: active.id)
-        } else {
-            updated.setActiveAddress(activeURL, kind: .manual)
-        }
-        return updated
     }
 }

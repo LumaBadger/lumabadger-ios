@@ -426,7 +426,7 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(response.serverID, "server-123")
         XCTAssertEqual(response.endpoints.count, 3)
 
-        let endpoints = response.endpoints.map { $0.model() }
+        let endpoints = response.endpoints.compactMap { $0.model() }
         XCTAssertEqual(endpoints[0].kind, .bonjour)
         XCTAssertEqual(endpoints[0].label, "Studio")
         XCTAssertEqual(endpoints[1].kind, .lan)

@@ -140,17 +140,34 @@ public struct ServerInfo: Codable, Hashable, Sendable {
 
 /// One endpoint advertised by the server.
 public struct AdvertisedServerEndpoint: Codable, Hashable, Sendable {
-    public var url: URL
+    public var url: String
     public var kind: String
     public var label: String
 
-    public init(url: URL, kind: String, label: String) {
+    public init(url: String, kind: String, label: String) {
         self.url = url
         self.kind = kind
         self.label = label
     }
 
-    public func model() -> ServerEndpoint {
+    /// The advertised address when it is an absolute URL with a scheme and a
+    /// host. The wire format carries a plain string, so unusable values are
+    /// reported as missing instead of failing the whole response.
+    public var validatedURL: URL? {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let candidate = URL(string: trimmed),
+              let scheme = candidate.scheme?.lowercased(),
+              !scheme.isEmpty,
+              candidate.host != nil else {
+            return nil
+        }
+        return candidate
+    }
+
+    /// The saved endpoint for this advertisement, or `nil` when the address
+    /// cannot be used.
+    public func model() -> ServerEndpoint? {
+        guard let url = validatedURL else { return nil }
         let kind = ServerEndpointKind(rawValue: kind.lowercased()) ?? .external
         return ServerEndpoint(url: url, kind: kind, label: label)
     }
