@@ -77,7 +77,7 @@ Confirmed with the server (2026-12-15):
 
 #### Open client gaps
 
-- `[ ]` Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level. `AppEnvironment.mergingAdvertisedEndpoints` still uses `try?` and drops every failure without classification or logging.
+- `[x]` Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level. `AppEnvironment.mergingAdvertisedEndpoints` classifies 404 as “no advertised endpoints” and logs every other failure at debug level through `ServerDiagnostics`.
 - `[ ]` Add regression tests for: 404 fallback, malformed/duplicate URLs, and candidate ordering. Endpoint decode/kind mapping and pairing mismatch rejection already have coverage.
 - `[ ]` Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record.
 - `[ ]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. No mismatch logging exists anywhere under `Packages/OpenVideoKit/Sources`.

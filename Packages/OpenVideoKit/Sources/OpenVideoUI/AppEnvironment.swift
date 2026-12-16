@@ -1022,7 +1022,14 @@ public final class AppEnvironment {
         into bookmark: ServerBookmark,
         using client: OpenVideoAPIClient
     ) async -> ServerBookmark {
-        guard let response = try? await client.serverEndpoints() else {
+        let response: ServerEndpointsResponse
+        do {
+            response = try await client.serverEndpoints()
+        } catch let error as APIError where error.isNotFound {
+            ServerDiagnostics.logNoAdvertisedEndpoints()
+            return bookmark
+        } catch {
+            ServerDiagnostics.logEndpointLookupFailure(error)
             return bookmark
         }
 
