@@ -84,6 +84,8 @@ openvideo-ios/
 │   ├── gap-report.md            # Endpoint/schema implementation audit
 │   ├── implementation-status.md # Implemented contract version and file map
 │   └── deviations.md            # Open spec ambiguities and server requests
+├── docs/                        # Published project documentation
+│   └── compatibility-matrix.md  # Client/server compatibility matrix (contract version, endpoints, capability floor, degradation)
 ├── OpenVideo/                   # App Shell Source
 │   ├── App/
 │   │   ├── OpenVideoApp.swift   # @main entry point; boots OpenVideoKit

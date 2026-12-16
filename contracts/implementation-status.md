@@ -4,7 +4,7 @@ Implemented contract version: **v11.4.0** (behavior change over v11.3.1: the ser
 Last verified: 2026-12-16
 Verification: `cd Packages/OpenVideoKit && swift test --disable-sandbox`
 
-All audited endpoints and schemas are implemented by the local Swift client.
+All audited endpoints and schemas are implemented by the local Swift client. The published client/server compatibility matrix (implemented contract version, supported endpoints, capability floor, and graceful degradation) is `docs/compatibility-matrix.md`.
 
 Download contract: the download operations in `contracts/openapi.yaml` — job creation (`202` for a new job, `200` for a reused active one), polling, artifact download, acknowledge, and cancel — are canonical. The server repository's `DOWNLOAD_CLIENT.md` is a non-normative companion guide; the client's `contracts/openapi.yaml` copy is byte-identical to the server's (contract v11.4.0). Both create responses are covered by client tests: the `202` new-job response and the `200` reused-active-job response decode into the same `DownloadJob` shape (`Packages/OpenVideoKit/Tests/OpenVideoNetworkTests/DownloadJobTests.swift:93`, `Packages/OpenVideoKit/Tests/OpenVideoNetworkTests/DownloadJobTests.swift:132`).
 

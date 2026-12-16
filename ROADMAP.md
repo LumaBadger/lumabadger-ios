@@ -41,7 +41,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ## 1. P0 — Server Compatibility Closeout
 
-The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the remaining closeout gap is publishing the compatibility matrix.
+The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the compatibility matrix is published in `docs/compatibility-matrix.md`, so no open client gaps remain.
 
 ### iOS handoff — server contract
 
@@ -57,7 +57,7 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 The contract audit is enforced: `contracts/AUDIT.md` defines the procedure, `scripts/contract_audit.rb` checks version agreement, audit coverage, implemented status, and the change-coupled rule (a spec change must land with a refreshed `gap-report.md` and `implementation-status.md`), and `.github/workflows/contract-audit.yml` runs the gate on pull requests, pushes to `master`, and release tags.
 
-- `[ ]` Include the implemented contract version in the published client/server compatibility matrix.
+- `[x]` Include the implemented contract version in the published client/server compatibility matrix. The matrix lives in `docs/compatibility-matrix.md` and records the implemented contract version (v11.4.0), every supported endpoint (all 34 contract operations), the client capability floor (`capability_version` 3, implemented version 6), and the graceful-degradation behavior for each capability level.
 
 #### Server confirmations — closed 2026-12-15
 
