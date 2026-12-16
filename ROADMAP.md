@@ -81,7 +81,7 @@ Confirmed with the server (2026-12-15):
 - `[x]` Add regression tests for: 404 fallback, malformed/duplicate URLs, and candidate ordering. `AdvertisedEndpointLookup` and `AdvertisedEndpointMerger` are covered by `AdvertisedEndpointTests`; endpoint decode/kind mapping and pairing mismatch rejection already have coverage.
 - `[x]` Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record. `BonjourTXTRecord` reads only `server_id`, `version`, and `requires_auth`, and `BonjourTXTRecordTests` proves that endpoint URLs carried in a TXT record are ignored.
 - `[x]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. `ServerCapabilityCompatibility` compares `capability_version` against the client floor (3) and the implemented capability version (6), and `ServerDiagnostics` records the server `version` and `capability_version` whenever the client stores server info.
-- `[ ]` Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered.
+- `[x]` Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered. `ServerCapabilityVersionTests` covers the support floor, direct downloads without conversion, and the version-4 conversion gate.
 - `[ ]` Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix.
 - `[ ]` Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered.
 
