@@ -4,7 +4,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 **Legend:** `[ ]` open · `[!]` decision needed
 
-**Last audited:** 2026-12-16 · API contract **v11.4.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 210 tests passing (re-verified 2026-12-16, 0 failures).
+**Last audited:** 2026-12-17 · API contract **v11.5.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 220 tests passing (re-verified 2026-12-17, 0 failures).
 
 **Current reality check:** the product surface is substantially built (browsing, playback, subtitles, PiP/AirPlay, background audio, images, direct downloads, server conversion, saved endpoints, StoreKit tips). The remaining v1.0 work is release engineering, App Store readiness, and a small server-compatibility closeout — not new player features.
 
@@ -21,7 +21,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 - **Scope rule:** Avoid GitFlow, `fastlane match`, semantic-release, and a full UI-test matrix unless a concrete need appears.
 - **Server compatibility rule:** Gate features on `capability_version` plus advertised capability flags, never on the server package version. See §1.
 - **Server endpoint discovery:** Bonjour TXT is limited to `server_id`, `version`, and `requires_auth`; it never advertises endpoint URLs. After pairing, fetch the authenticated `GET /api/v1/server/endpoints` list and verify its `server_id` before sending the bearer token. The endpoint API is the sole source of advertised URLs.
-- **API contract:** `contracts/openapi.yaml` (currently **v11.4.0**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
+- **API contract:** `contracts/openapi.yaml` (currently **v11.5.0**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
 - **Availability:** United States only for v1.0.
 - **Desktop:** Offer the app on Apple Silicon Macs as “Designed for iPad.”
 - **GitHub Release:** Not required for v1.0.
@@ -41,7 +41,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ## 1. P0 — Server Compatibility Closeout
 
-The transport and identity checks are implemented, and the client tracks API contract **v11.4.0** (34 operations, 30 component schemas; v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the compatibility matrix is published in `docs/compatibility-matrix.md`, so no open client gaps remain.
+The transport and identity checks are implemented, and the client tracks API contract **v11.5.0** (34 operations, 30 component schemas; v11.5.0 reports macOS privacy denials as `403` and adds the encoder stderr tail to `PlaybackSessionStatus.error`, and v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the compatibility matrix is published in `docs/compatibility-matrix.md`, so no open client gaps remain.
 
 ### iOS handoff — server contract
 
@@ -57,7 +57,7 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 The contract audit is enforced: `contracts/AUDIT.md` defines the procedure, `scripts/contract_audit.rb` checks version agreement, audit coverage, implemented status, and the change-coupled rule (a spec change must land with a refreshed `gap-report.md` and `implementation-status.md`), and `.github/workflows/contract-audit.yml` runs the gate on pull requests, pushes to `master`, and release tags.
 
-- `[x]` Include the implemented contract version in the published client/server compatibility matrix. The matrix lives in `docs/compatibility-matrix.md` and records the implemented contract version (v11.4.0), every supported endpoint (all 34 contract operations), the client capability floor (`capability_version` 3, implemented version 6), and the graceful-degradation behavior for each capability level.
+- `[x]` Include the implemented contract version in the published client/server compatibility matrix. The matrix lives in `docs/compatibility-matrix.md` and records the implemented contract version (v11.5.0), every supported endpoint (all 34 contract operations), the client capability floor (`capability_version` 3, implemented version 6), and the graceful-degradation behavior for each capability level.
 
 #### Server confirmations — closed 2026-12-15
 

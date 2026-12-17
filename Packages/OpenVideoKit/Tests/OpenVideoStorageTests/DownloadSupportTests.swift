@@ -39,6 +39,17 @@ final class DownloadSupportTests: XCTestCase {
         XCTAssertFalse(failure.isRetryable)
     }
 
+    func testForbiddenDownloadIsAccessDeniedNotAnAuthorizationFailure() {
+        let failure = DownloadFailureClassifier.classify(
+            URLError(.userAuthenticationRequired),
+            statusCode: 403
+        )
+        XCTAssertEqual(failure.code, "ACCESS_DENIED")
+        XCTAssertFalse(failure.isRetryable)
+        XCTAssertTrue(failure.message.contains("denied access"))
+        XCTAssertFalse(failure.message.contains("Pair"))
+    }
+
     func testDeviceStorageFailureIsClassified() {
         let error = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
         let failure = DownloadFailureClassifier.classify(error)

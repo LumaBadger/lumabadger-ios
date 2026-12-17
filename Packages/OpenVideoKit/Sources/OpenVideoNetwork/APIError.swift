@@ -87,10 +87,25 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
         return retryAfter
     }
 
+    /// The server's own message for the failure, when the error envelope
+    /// carried one. Contract v11.5.0 uses it for actionable `403` responses
+    /// that name the server binary which needs Full Disk Access.
+    public var message: String? {
+        guard case let .http(_, _, message, _, _) = self else { return nil }
+        guard let message, !message.isEmpty else { return nil }
+        return message
+    }
+
     public var isUnauthorized: Bool {
         statusCode == 401
     }
 
+    /// The server refused access to the resource. Contract v11.5.0 also uses
+    /// `403` for an operating-system privacy denial, so this is not a pairing
+    /// failure.
+    public var isForbidden: Bool {
+        statusCode == 403
+    }
 
     public var isUnsupportedMedia: Bool {
         statusCode == 415
@@ -116,8 +131,12 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
             if let message, !message.isEmpty {
                 return message
             }
-            if status == 401 || status == 403 {
+            if status == 401 {
                 return "Pairing failed or the device token is no longer valid."
+            }
+            if status == 403 {
+                return "The server denied access to this resource. The server owner may need to "
+                    + "grant the server Full Disk Access on macOS."
             }
             return "The server returned HTTP \(status)."
         case let .decodingFailed(detail):

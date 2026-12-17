@@ -138,6 +138,9 @@ public final class PlaybackController {
     private static let resumeAttachTimeoutSeconds = 30.0
     private static let resumeMaxTransientFailures = 4
     private static let sessionCreateRateLimitRetries = 3
+    /// Upper bound for the encoder failure detail (summary plus ffmpeg stderr
+    /// tail) shown in the failure screen.
+    static let maxEncoderFailureDetailCharacters = 4_000
 
     static func stallWatchdogSeconds(for targetDuration: Double?) -> Double {
         guard let targetDuration, targetDuration.isFinite, targetDuration > 0 else {
@@ -320,7 +323,10 @@ public final class PlaybackController {
                     + "Ask the server owner to enable transcoding for \(title)."
             )
         } catch let error as APIError
-            where isAudio && (error.statusCode ?? 0) >= 400 && (error.statusCode ?? 0) < 500 {
+            where isAudio
+                && error.statusCode != 401
+                && error.statusCode != 403
+                && (error.statusCode ?? 0) >= 400 && (error.statusCode ?? 0) < 500 {
             status = .failed(
                 "This audio format is not supported. Ask the server owner to enable "
                     + "an AVFoundation-compatible audio stream."
@@ -375,7 +381,8 @@ public final class PlaybackController {
                 if initialStatus.state == .failed {
                     discardFailedSession()
                     status = .failed(
-                        initialStatus.error ?? "The server could not prepare this stream."
+                        Self.encoderFailureDetail(initialStatus.error)
+                            ?? "The server could not prepare this stream."
                     )
                     return
                 }
@@ -602,7 +609,10 @@ public final class PlaybackController {
             case .failed:
                 resumePreparation = nil
                 discardFailedSession()
-                fail(status.error ?? "The server could not prepare this stream.")
+                fail(
+                    Self.encoderFailureDetail(status.error)
+                        ?? "The server could not prepare this stream."
+                )
                 return
             case .starting, .transcoding, .completed:
                 resumePreparation?.startSeconds = status.startSeconds
@@ -920,7 +930,8 @@ public final class PlaybackController {
                         self.stopSessionKeepalive()
                         self.discardFailedSession()
                         self.fail(
-                            status.error ?? "The server could not prepare this stream."
+                            Self.encoderFailureDetail(status.error)
+                                ?? "The server could not prepare this stream."
                         )
                         return
                     }
@@ -1295,12 +1306,23 @@ public final class PlaybackController {
 
     private static func playbackFailureMessage(for error: APIError) -> String {
         guard error.statusCode == 502 else { return error.localizedDescription }
-        if case let .http(_, _, message, _, _) = error,
-           let message,
-           !message.isEmpty {
+        if let message = encoderFailureDetail(error.message) {
             return message
         }
         return "The server could not transcode this stream. Try again later."
+    }
+
+    /// Contract v11.5.0: a failed transcode reports the encoder failure summary
+    /// followed by a bounded tail of the ffmpeg stderr output, with server
+    /// paths already redacted. Keep the whole detail so the user can see why
+    /// the encoder stopped, but trim it and cap the length so a long stderr
+    /// tail cannot dominate the failure screen.
+    static func encoderFailureDetail(_ detail: String?) -> String? {
+        guard let detail else { return nil }
+        let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard trimmed.count > maxEncoderFailureDetailCharacters else { return trimmed }
+        return String(trimmed.prefix(maxEncoderFailureDetailCharacters)) + "…"
     }
 
     private func resolvedURL(_ url: URL) -> URL {

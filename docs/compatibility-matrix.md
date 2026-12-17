@@ -1,11 +1,11 @@
 # OpenVideo iOS — Client/Server Compatibility Matrix
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 This matrix describes what the OpenVideo iOS client supports from an OpenVideo Server, which server capabilities each feature depends on, and how the client degrades when a server is older or missing a capability.
 
 - Canonical wire contract: [`contracts/openapi.yaml`](../contracts/openapi.yaml)
-- Implemented contract version: **v11.4.0** (34 operations, 30 component schemas)
+- Implemented contract version: **v11.5.0** (34 operations, 30 component schemas)
 - Client-implemented `capability_version`: **6**
 - Minimum supported server `capability_version`: **3**
 
@@ -15,14 +15,16 @@ Per-operation client code references live in [`contracts/implementation-status.m
 
 | Item | Value | Source of truth |
 |---|---|---|
-| Implemented API contract version | v11.4.0 | `contracts/openapi.yaml` |
+| Implemented API contract version | v11.5.0 | `contracts/openapi.yaml` |
 | Operations implemented | 34 of 34 | `contracts/implementation-status.md` |
 | Component schemas implemented | 30 of 30 | `contracts/implementation-status.md` |
 | Client-implemented `capability_version` | 6 | `ServerCapabilityCompatibility` |
 | Client support floor (`capability_version`) | 3 | `ServerCapabilityCompatibility` |
 | Audit result | No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items | `contracts/gap-report.md` |
 
-Contract v11.4.0 changes no schema, status code, header, error code, or `capability_version` value. It changes capability semantics: the server recomputes conversion readiness on every `GET /api/v1/server/info` request and advertises `download_jobs` and `download_quality_renditions` only while ffmpeg and ffprobe are available and the download cache has free disk space above the configured disk buffer. The direct Original-file download capability stays advertised.
+Contract v11.5.0 changes no schema, status code, header, error code, or `capability_version` value. It changes error semantics: the shared `Forbidden` (`403`) response also covers an operating-system privacy denial (for example a launchd-started macOS server that was never granted Full Disk Access and cannot read `~/Movies`), and `PlaybackSessionStatus.error` carries the encoder failure summary plus a bounded tail of the ffmpeg stderr output, with the HLS playlist route returning the same detail under its `502`. The client surfaces the server's privacy-denial message verbatim, keeps `401` (pairing) and `403` (access denied) distinct, and shows the encoder detail trimmed and capped at 4,000 characters.
+
+Contract v11.4.0 changed capability semantics: the server recomputes conversion readiness on every `GET /api/v1/server/info` request and advertises `download_jobs` and `download_quality_renditions` only while ffmpeg and ffprobe are available and the download cache has free disk space above the configured disk buffer. The direct Original-file download capability stays advertised.
 
 ## 2. Capability floor and graceful degradation
 
@@ -40,6 +42,7 @@ Additional degradation rules:
 
 - A capability mismatch records the server's `version` and `capability_version` through `ServerDiagnostics` for support correlation. Tokens and paired URLs are never logged.
 - Conversion readiness can disappear between requests. When the server reports `FFMPEG_UNAVAILABLE` or `DISK_LOW` during job creation, polling, or a failed/canceled/expired job, the client refreshes its cached capability list so the UI stops offering conversion. The original-file download path is never gated on conversion readiness.
+- A `403` response may be an operating-system privacy denial rather than an authentication problem. The client shows the server's actionable message (which names the binary that needs Full Disk Access), keeps it distinct from the `401` pairing failure, and classifies a download `403` as a non-retryable access-denied failure.
 - Explicit streaming quality requires `capability_version >= 6` and `quality_selection`. Explicit download renditions require `capability_version >= 6`, `download_jobs`, and `download_quality_renditions`.
 - `GET /api/v1/server/endpoints` returning 404 means "no advertised endpoints," not an error; other failures fall back to the Bonjour host/port, manual addresses, or the last known candidate.
 

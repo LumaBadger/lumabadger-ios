@@ -47,6 +47,9 @@ public struct DownloadJobError: Error, LocalizedError, Sendable {
             return message
         }
         switch (status, code) {
+        case (403, _):
+            return "The server denied access to this file. The server owner may need to "
+                + "grant the server Full Disk Access on macOS."
         case (415, _):
             return "The server cannot convert this file for offline playback."
         case (422, _):

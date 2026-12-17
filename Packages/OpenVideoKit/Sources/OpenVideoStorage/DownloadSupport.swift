@@ -104,10 +104,17 @@ public enum DownloadFailureClassifier {
 
     private static func failure(forStatus status: Int) -> DownloadFailure? {
         switch status {
-        case 401, 403:
+        case 401:
             return DownloadFailure(
                 message: "The server rejected the download. Pair with the server again.",
                 code: "AUTH_REQUIRED",
+                isRetryable: false
+            )
+        case 403:
+            return DownloadFailure(
+                message: "The server denied access to this file. The server owner may need to "
+                    + "grant the server Full Disk Access on macOS.",
+                code: "ACCESS_DENIED",
                 isRetryable: false
             )
         case 404:

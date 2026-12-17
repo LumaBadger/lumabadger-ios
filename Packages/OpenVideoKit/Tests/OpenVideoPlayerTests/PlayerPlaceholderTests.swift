@@ -703,6 +703,123 @@ final class PlaybackControllerTests: XCTestCase {
         controller.finish()
         XCTAssertNil(controller.resumePreparation)
     }
+
+    func testPrepareSurfacesForbiddenPrivacyDenialMessage() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            if url.path.hasSuffix("/playback/session") {
+                return (
+                    HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil)!,
+                    Data("""
+                    {"error":{"code":"permission_denied",\
+                    "message":"openvideo-server cannot read /Users/jesse/Movies because macOS \
+                    denied access. Grant Full Disk Access to openvideo-server and try again.",\
+                    "details":null}}
+                    """.utf8)
+                )
+            }
+            let body = #"{"items":[]}"#
+            return (
+                HTTPURLResponse(
+                    url: url,
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: ["Content-Type": "application/json"]
+                )!,
+                Data(body.utf8)
+            )
+        }
+
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        await controller.prepare()
+
+        guard case let .failed(message) = controller.status else {
+            return XCTFail("Expected the privacy denial to surface")
+        }
+        XCTAssertEqual(
+            message,
+            "openvideo-server cannot read /Users/jesse/Movies because macOS denied access. "
+                + "Grant Full Disk Access to openvideo-server and try again."
+        )
+    }
+
+    func testPrepareSurfacesEncoderStderrDetailFromFailedSession() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PlayerMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let client = OpenVideoAPIClient(
+            configuration: APIConfiguration(baseURL: URL(string: "http://127.0.0.1:8080")!),
+            session: session
+        )
+
+        PlayerMockURLProtocol.handler = { request in
+            let url = request.url!
+            let body: String
+            if url.path.hasSuffix("/playback/session") {
+                body = """
+                {"mode":"hls","session_id":"session-1",\
+                "playlist_url":"http://127.0.0.1:8080/v/stream.m3u8",\
+                "video_encoder":"h264_videotoolbox","remux":false,"audio_only":false,\
+                "start_seconds":0,"duration_seconds":600,"resume_position_seconds":0,\
+                "subtitle_tracks":[]}
+                """
+            } else if url.path.hasPrefix("/api/v1/playback/") {
+                body = """
+                {"session_id":"session-1","state":"failed","start_seconds":0,\
+                "produced_seconds":0.0,"target_duration":4,"endlist":false,\
+                "expires_in_seconds":10.0,\
+                "error":"Encoder crashed\\nffmpeg stderr: Conversion failed\\n"}
+                """
+            } else if url.path.contains("/media/") {
+                body = #"{"format_name":"matroska","duration_seconds":600,"streams":[]}"#
+            } else {
+                body = #"{"items":[]}"#
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(body.utf8))
+        }
+
+        let controller = PlaybackController(mediaID: "media-1", title: "Clip", client: client)
+        await controller.prepare()
+
+        guard case let .failed(message) = controller.status else {
+            return XCTFail("Expected the encoder failure to surface")
+        }
+        XCTAssertEqual(
+            message,
+            "Encoder crashed\nffmpeg stderr: Conversion failed"
+        )
+    }
+
+    func testEncoderFailureDetailTrimsAndCapsLongOutput() {
+        XCTAssertNil(PlaybackController.encoderFailureDetail(nil))
+        XCTAssertNil(PlaybackController.encoderFailureDetail("   \n  "))
+        XCTAssertEqual(
+            PlaybackController.encoderFailureDetail("  Encoder crashed \n"),
+            "Encoder crashed"
+        )
+
+        let long = String(repeating: "a", count: 5_000)
+        let capped = PlaybackController.encoderFailureDetail(long)
+        XCTAssertEqual(
+            capped?.count,
+            PlaybackController.maxEncoderFailureDetailCharacters + 1
+        )
+        XCTAssertTrue(capped?.hasSuffix("…") == true)
+    }
 }
 
 final class ResumeStartTests: XCTestCase {
