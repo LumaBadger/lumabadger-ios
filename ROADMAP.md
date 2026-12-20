@@ -2,11 +2,9 @@
 
 This document tracks the work needed to ship the OpenVideo iOS client through TestFlight and the App Store. It is intentionally lightweight: trunk-based development, tag-driven releases, and a manual App Store submission boundary.
 
-**Legend:** `[ ]` open · `[!]` decision needed
+**Release priorities** — P0 blocks the candidate or its distribution. P1 must pass before public v1.0. P2 is deferred until after release. Start with the two download blockers in §1 while signing and CI work proceed in parallel.
 
-**Last audited:** 2026-12-17 · API contract **v11.5.0** · `swift test --disable-sandbox` in `Packages/OpenVideoKit`: 220 tests passing (re-verified 2026-12-17, 0 failures).
-
-**Current reality check:** the product surface is substantially built (browsing, playback, subtitles, PiP/AirPlay, background audio, images, direct downloads, server conversion, saved endpoints, StoreKit tips). The remaining v1.0 work is release engineering, App Store readiness, and a small server-compatibility closeout — not new player features.
+**Review baseline, 2026-12-20** — iOS `d7ebccf`, server `5c3dfd4`, API v11.5.0 and capability version 6. All 220 Swift package tests and the contract audit passed. UIKit builds, physical-device playback and a signed archive still need independent verification.
 
 ---
 
@@ -33,15 +31,66 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 Settled decisions are recorded in §1 (capability floor), §5 (tip products), §6 (demo server), and §7 (beta tags).
 
-- `[ ]` Name the demo server owner/hostname and confirm the sample media and PIN rotation process.
-- `[ ]` Confirm who creates the App Store Connect products. The Account Holder must accept the Paid Apps agreement; an Admin or App Manager can create the IAPs.
-- `[ ]` Validate that App Review accepts a voluntary auto-renewable subscription that unlocks no functionality. If rejected, fall back to a one-time coffee consumable without changing the $99 annual product.
+- [ ] Name the demo server owner/hostname and confirm the sample media and PIN rotation process.
+- [ ] Confirm who creates the App Store Connect products. The Account Holder must accept the Paid Apps agreement; an Admin or App Manager can create the IAPs.
+- [ ] Validate that App Review accepts a voluntary auto-renewable subscription that unlocks no functionality. If rejected, fall back to a one-time coffee consumable without changing the $99 annual product.
 
 ---
 
-## 1. P0 — Server Compatibility Closeout
+## 1. P0 — Offline reliability and server compatibility
 
-The transport and identity checks are implemented, and the client tracks API contract **v11.5.0** (34 operations, 30 component schemas; v11.5.0 reports macOS privacy denials as `403` and adds the encoder stderr tail to `PlaybackSessionStatus.error`, and v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the compatibility matrix is published in `docs/compatibility-matrix.md`, so no open client gaps remain.
+### Blocker 1 — Keep downloads attached to their owning server
+
+- [ ] Scope offline records, file paths, task identifiers, resume data and
+      browser indicators by verified server identity and media ID. Preserve
+      unassigned legacy downloads for local access until ownership is confirmed.
+- [ ] Route retries, polling, cancellation, acknowledgement and progress to
+      the owning server. Pause server operations when it is unavailable.
+      Reconnect through another verified address without duplicating downloads.
+- [ ] Test two servers with identical source IDs and relative paths but
+      different content. Switch during conversion, transfer and local playback,
+      then relaunch. Verify the correct file opens and neither server receives
+      the other's requests. Include a server rename and a revoked device.
+
+### Blocker 2 — Verify downloads before marking them complete
+
+- [ ] Validate the HTTP response in the URLSession download completion
+      delegate before moving a file. Check full versus resumed responses,
+      range consistency, content and expected final size when known.
+      Preserve any valid prior copy until replacement succeeds.
+- [ ] Exercise original and converted transfers with 200, valid 206, invalid
+      ranges, 401, 403, 404, 410, 416, 503, truncated data and insufficient
+      local disk space. Include HTTP errors delivered without transport errors.
+      Never mark an error body playable or acknowledge a failed artifact.
+      Confirm successful files play in airplane mode.
+
+### P1 — Complete before public v1.0
+
+- [ ] Use probed container and codec compatibility when selecting offline
+      playback. Test an MP4 with unsupported audio or video. Offer conversion
+      when available and explain unavailable conversion without promising
+      that an unverified original will play.
+- [ ] Correct both clear-history messages to say that only this device's
+      progress on the connected server is removed. Preserve pagination metadata
+      and load the necessary history pages. Check badges and resume after
+      201+ items and verify clearing on one device leaves another unchanged.
+- [ ] Apply the existing resume policy to local playback when connected to
+      the owning server. Explain disconnected resume and unsynced progress
+      limitations. Keep shared state server-owned.
+- [ ] Reconcile pending jobs after suspension, termination and reconnect.
+      Distinguish server conversion, waiting for transfer and downloading.
+      Test expiry, restart, lost readiness and Wi-Fi-only behavior across
+      network changes. Show a recovery action when reopening is required.
+- [ ] Confirm the server enforces explicit HLS quality even for copyable
+      video. Verify 4K → 480p and 1080p → 720p with measured server output.
+      Describe Original and explicit ceilings accurately in Settings.
+- [ ] Agree on reverse proxy support with the server. Prefer a dedicated
+      HTTPS host for v1.0. Reject unsupported prefixes visibly or preserve
+      them throughout manual entry, discovery, playback and downloads.
+
+### Contract baseline
+
+The transport and identity checks are implemented, and the client tracks API contract **v11.5.0** (34 operations, 30 component schemas; v11.5.0 reports macOS privacy denials as `403` and adds the encoder stderr tail to `PlaybackSessionStatus.error`, and v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the compatibility matrix is published in `docs/compatibility-matrix.md`, with runtime verification tracked separately above.
 
 ### iOS handoff — server contract
 
@@ -57,7 +106,7 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 The contract audit is enforced: `contracts/AUDIT.md` defines the procedure, `scripts/contract_audit.rb` checks version agreement, audit coverage, implemented status, and the change-coupled rule (a spec change must land with a refreshed `gap-report.md` and `implementation-status.md`), and `.github/workflows/contract-audit.yml` runs the gate on pull requests, pushes to `master`, and release tags.
 
-- `[x]` Include the implemented contract version in the published client/server compatibility matrix. The matrix lives in `docs/compatibility-matrix.md` and records the implemented contract version (v11.5.0), every supported endpoint (all 34 contract operations), the client capability floor (`capability_version` 3, implemented version 6), and the graceful-degradation behavior for each capability level.
+- [x] Include the implemented contract version in the published client/server compatibility matrix. The matrix lives in `docs/compatibility-matrix.md` and records the implemented contract version (v11.5.0), every supported endpoint (all 34 contract operations), the client capability floor (`capability_version` 3, implemented version 6), and the graceful-degradation behavior for each capability level.
 
 #### Server confirmations — closed 2026-12-15
 
@@ -75,15 +124,15 @@ Confirmed with the server (2026-12-15):
 - The server still advertises `download_jobs` unconditionally. The contract documents `429`, `503 FFMPEG_UNAVAILABLE|DISK_LOW`, `415`, and `422` on the download create and poll operations as expected responses, and the client already handles them.
 - The server repository points every download reference at `contracts/openapi.yaml` (commit `bf34353`); `DOWNLOAD_CLIENT.md` is a non-normative companion guide. The OpenAPI download operation and its 202/200, polling, artifact, acknowledge, and cancel contracts are canonical.
 
-#### Open client gaps
+#### Completed client checks
 
-- `[x]` Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level. `AppEnvironment.mergingAdvertisedEndpoints` classifies 404 as “no advertised endpoints” and logs every other failure at debug level through `ServerDiagnostics`.
-- `[x]` Add regression tests for: 404 fallback, malformed/duplicate URLs, and candidate ordering. `AdvertisedEndpointLookup` and `AdvertisedEndpointMerger` are covered by `AdvertisedEndpointTests`; endpoint decode/kind mapping and pairing mismatch rejection already have coverage.
-- `[x]` Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record. `BonjourTXTRecord` reads only `server_id`, `version`, and `requires_auth`, and `BonjourTXTRecordTests` proves that endpoint URLs carried in a TXT record are ignored.
-- `[x]` Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. `ServerCapabilityCompatibility` compares `capability_version` against the client floor (3) and the implemented capability version (6), and `ServerDiagnostics` records the server `version` and `capability_version` whenever the client stores server info.
-- `[x]` Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered. `ServerCapabilityVersionTests` covers the support floor, direct downloads without conversion, and the version-4 conversion gate.
-- `[x]` Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix. `serverInfo()` decodes a lenient compatibility probe first and throws `APIError.unsupportedServer` when `capability_version` is missing or below the client floor; pairing and connect both surface the server-update screen (`ServerUpdateRequiredView`) with a retry action instead of crashing or issuing unsupported API calls. `UnsupportedServerTests` and `UnsupportedServerConnectionTests` cover the network and UI paths, and §8 lists the manual check.
-- `[x]` Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered. `DownloadJobTests.testCreateJobDecodesReusedActiveJobFromStatus200` posts to `/api/v1/downloads`, asserts the request body, and checks that the `200` response body decodes into the reused job with its status, progress, size, and expiry.
+- [x] Treat HTTP 404 explicitly as “no advertised endpoints” rather than silently ignoring every failure; log non-404 failures at debug level. `AppEnvironment.mergingAdvertisedEndpoints` classifies 404 as “no advertised endpoints” and logs every other failure at debug level through `ServerDiagnostics`.
+- [x] Add regression tests for: 404 fallback, malformed/duplicate URLs, and candidate ordering. `AdvertisedEndpointLookup` and `AdvertisedEndpointMerger` are covered by `AdvertisedEndpointTests`; endpoint decode/kind mapping and pairing mismatch rejection already have coverage.
+- [x] Keep Bonjour TXT parsing limited to its three fixed keys; add a test proving endpoint URLs are never accepted from an unauthenticated TXT record. `BonjourTXTRecord` reads only `server_id`, `version`, and `requires_auth`, and `BonjourTXTRecordTests` proves that endpoint URLs carried in a TXT record are ignored.
+- [x] Log the server’s `version` and `capability_version` on a capability mismatch for support. Do not compare package semver. `ServerCapabilityCompatibility` compares `capability_version` against the client floor (3) and the implemented capability version (6), and `ServerDiagnostics` records the server `version` and `capability_version` whenever the client stores server info.
+- [x] Add focused capability tests for versions 2, 3, and 4 (with and without `download_jobs`); v5/v6 combinations are already covered. `ServerCapabilityVersionTests` covers the support floor, direct downloads without conversion, and the version-4 conversion gate.
+- [x] Add the unsupported-server path for missing or `< 3` `capability_version` without crashing, and verify it in the release QA matrix. `serverInfo()` decodes a lenient compatibility probe first and throws `APIError.unsupportedServer` when `capability_version` is missing or below the client floor; pairing and connect both surface the server-update screen (`ServerUpdateRequiredView`) with a retry action instead of crashing or issuing unsupported API calls. `UnsupportedServerTests` and `UnsupportedServerConnectionTests` cover the network and UI paths, and §8 lists the manual check.
+- [x] Add an API-level regression test for the 200 reused-active-job create response; 202 is already covered. `DownloadJobTests.testCreateJobDecodesReusedActiveJobFromStatus200` posts to `/api/v1/downloads`, asserts the request body, and checks that the `200` response body decodes into the reused job with its status, progress, size, and expiry.
 
 ### Capability negotiation
 
@@ -91,43 +140,43 @@ Confirmed with the server (2026-12-15):
 
 | Server capability | Client behavior |
 |---|---|
-| `>= 4` and `download_jobs` | Full feature set, including conversion |
-| `>= 4` without `download_jobs` | Full feature set except conversion |
+| `>= 4` and `download_jobs` | Conversion available. Check `download_quality_renditions` separately |
+| `>= 4` without `download_jobs` | Hide conversion and rendition controls |
 | `3` | Browse, direct/HLS playback, subtitles, images, and direct downloads; conversion hidden; non-blocking update notice |
 | missing or `< 3` | Unsupported: show a server-update screen; do not attempt unsupported API calls |
 
 ### Convert-and-download
 
-- `[ ]` Publish the client/server compatibility matrix: implemented API contract version, supported endpoints, capability floor, and graceful degradation.
+- [ ] Refresh the published compatibility matrix for the tested release pair. Verify explicit download quality requires job support and the rendition flag, including loss and recovery of readiness.
 
 ---
 
 ## 2. P0 — CI and Release Gate
 
-- `[ ]` Add `.github/workflows/ci.yml`.
-- `[ ]` Pin the macOS runner image and Xcode version.
-- `[ ]` Run `swift test --disable-sandbox` in `Packages/OpenVideoKit`.
-- `[ ]` Build for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
-- `[ ]` Cancel superseded runs with workflow `concurrency`.
-- `[ ]` Verify a clean checkout passes without local state.
-- `[ ]` Protect the default branch, require pull requests and passing CI.
-- `[ ]` Protect `v*` tags from deletion or moving.
-- `[ ]` Document the short-lived branch convention (`feat/*`, `fix/*`, `chore/*`).
-- `[ ]` Require annotated SemVer tags created from the default branch.
-- `[ ]` Document the hotfix path: branch from the release tag, fix, tag a patch release (no `release/x.y` branch for v1.0).
-- `[ ]` Add a pull request template with a release-impact checklist.
+- [ ] Add `.github/workflows/ci.yml`.
+- [ ] Pin the macOS runner image and Xcode version.
+- [ ] Run `swift test --disable-sandbox` in `Packages/OpenVideoKit`.
+- [ ] Build for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
+- [ ] Cancel superseded runs with workflow `concurrency`.
+- [ ] Verify a clean checkout passes without local state.
+- [ ] Protect the default branch, require pull requests and passing CI.
+- [ ] Protect `v*` tags from deletion or moving.
+- [ ] Document the short-lived branch convention (`feat/*`, `fix/*`, `chore/*`).
+- [ ] Require annotated SemVer tags created from the default branch.
+- [ ] Document the hotfix path: branch from the release tag, fix, tag a patch release (no `release/x.y` branch for v1.0).
+- [ ] Add a pull request template with a release-impact checklist.
 
 ---
 
 ## 3. P0 — Versioning
 
-Build settings already exist (`MARKETING_VERSION` `0.7.0`, `CURRENT_PROJECT_VERSION` `1`). The remaining work is to derive both from the release tag in CI and stop committing manual bumps.
+Build settings already exist (`MARKETING_VERSION` `0.9.0`, `CURRENT_PROJECT_VERSION` `1`). The remaining work is to derive both from the release tag in CI and stop committing manual bumps.
 
-- `[ ]` Derive `CFBundleShortVersionString` from the tag, stripping the leading `v`.
-- `[ ]` Derive `CFBundleVersion` from a monotonic CI counter with a documented offset, such as `github.run_number + 1000`.
-- `[ ]` Document that the build counter must never reset.
-- `[ ]` Stop committing manual version bumps.
-- `[ ]` Verify App Store Connect accepts the generated marketing version and build number.
+- [ ] Derive `CFBundleShortVersionString` from the tag, stripping the leading `v`.
+- [ ] Derive `CFBundleVersion` from a monotonic CI counter with a documented offset, such as `github.run_number + 1000`.
+- [ ] Document that the build counter must never reset.
+- [ ] Stop committing manual version bumps.
+- [ ] Verify App Store Connect accepts the generated marketing version and build number.
 
 ```bash
 VERSION="${GITHUB_REF_NAME#v}"
@@ -143,12 +192,12 @@ xcodebuild archive \
 
 ## 4. P0 — Privacy and Compliance
 
-- `[ ]` Add `PrivacyInfo.xcprivacy` with collected-data and required-reason API declarations.
-- `[ ]` Audit for required-reason APIs such as `UserDefaults`, file timestamps, and disk-space checks.
-- `[ ]` Set `ITSAppUsesNonExemptEncryption` to `NO` if only standard HTTPS is used.
-- `[ ]` Audit third-party dependencies (for example GRDB) for privacy manifests.
-- `[ ]` Publish a privacy policy and support page.
-- `[ ]` Complete App Store privacy nutrition labels.
+- [ ] Add `PrivacyInfo.xcprivacy` with collected-data and required-reason API declarations.
+- [ ] Audit for required-reason APIs such as `UserDefaults`, file timestamps, and disk-space checks.
+- [ ] Set `ITSAppUsesNonExemptEncryption` to `NO` if only standard HTTPS is used.
+- [ ] Audit third-party dependencies (for example GRDB) for privacy manifests.
+- [ ] Publish a privacy policy and support page.
+- [ ] Complete App Store privacy nutrition labels.
 
 ---
 
@@ -156,37 +205,37 @@ xcodebuild archive \
 
 ### Account and signing
 
-- `[ ]` Enroll in the Apple Developer Program.
-- `[ ]` Complete paid apps agreements, tax, and banking setup.
-- `[ ]` Create the App Store Connect app record with bundle ID `org.openvideo.ios` and an SKU.
-- `[ ]` Create an App Store distribution certificate and provisioning profile.
-- `[ ]` Create an App Store Connect API key for CI uploads.
-- `[ ]` Store signing secrets in a protected `production` GitHub Environment.
-- `[ ]` Document certificate, profile, and API-key renewal/rotation.
+- [ ] Enroll in the Apple Developer Program.
+- [ ] Complete paid apps agreements, tax, and banking setup.
+- [ ] Create the App Store Connect app record with bundle ID `org.openvideo.ios` and an SKU.
+- [ ] Create an App Store distribution certificate and provisioning profile.
+- [ ] Create an App Store Connect API key for CI uploads.
+- [ ] Store signing secrets in a protected `production` GitHub Environment.
+- [ ] Document certificate, profile, and API-key renewal/rotation.
 
 ### Products and metadata
 
-- `[ ]` Create subscription group “OpenVideo Support” and the auto-renewable monthly product `openvideo.tip.coffee` at $9.99 with no trial or introductory offer.
-- `[ ]` Create the one-time consumable `openvideo.tip.annual` at $99. It must not auto-renew and must never unlock functionality.
-- `[ ]` Add IAP display names, descriptions, localized renewal terms, and review screenshots. The coffee screen must state that it renews monthly until canceled and can be managed in App Store settings; the annual product must state that it is a one-time contribution.
-- `[ ]` Update `TipStore` copy and comments to match the subscription/consumable split, and add a StoreKit configuration for local sandbox testing.
-- `[ ]` Confirm the products are created by the intended App Store Connect owner before uploading the first build.
-- `[ ]` Prepare required iPhone and iPad screenshots.
-- `[ ]` Write the description, keywords, category, age rating, copyright, support URL, and privacy policy URL.
-- `[ ]` Set App Store availability to the United States only for v1.0.
-- `[ ]` Enable “Designed for iPad” availability on Apple Silicon Macs in App Store Connect.
+- [ ] Create subscription group “OpenVideo Support” and the auto-renewable monthly product `openvideo.tip.coffee` at $9.99 with no trial or introductory offer.
+- [ ] Create the one-time consumable `openvideo.tip.annual` at $99. It must not auto-renew and must never unlock functionality.
+- [ ] Add IAP display names, descriptions, localized renewal terms, and review screenshots. The coffee screen must state that it renews monthly until canceled and can be managed in App Store settings; the annual product must state that it is a one-time contribution.
+- [ ] Update `TipStore` copy and comments to match the subscription/consumable split, and add a StoreKit configuration for local sandbox testing.
+- [ ] Confirm the products are created by the intended App Store Connect owner before uploading the first build.
+- [ ] Prepare required iPhone and iPad screenshots.
+- [ ] Write the description, keywords, category, age rating, copyright, support URL, and privacy policy URL.
+- [ ] Set App Store availability to the United States only for v1.0.
+- [ ] Enable “Designed for iPad” availability on Apple Silicon Macs in App Store Connect.
 
 ---
 
 ## 6. P0 — App Review Readiness
 
-- `[ ]` Stand up a public HTTPS demo server with a read-only, public-domain sample library (MP4/HLS, image, audio). Put the manual URL and pairing PIN in the App Review notes; do not rely on Bonjour for review.
-- `[ ]` Keep the demo stable through review: owned hostname and certificate, seeded media, rate limiting, no destructive endpoints, and a documented PIN rotation after review.
-- `[ ]` Verify the review path end to end: enter URL manually, pair, browse, direct play, HLS, image, and direct download. Exercise conversion only if `download_jobs` is enabled.
-- `[ ]` Write review notes explaining that the app is a client for a user-hosted server and that no account is created in-app.
-- `[ ]` Record a short walkthrough video as a review fallback.
-- `[ ]` Create a release checklist covering signing, version, privacy, screenshots, IAP, review notes, TestFlight, and phased release.
-- `[ ]` Create a hotfix and rollback playbook, including the documented no-rollback reality of App Store releases.
+- [ ] Stand up a public HTTPS demo server with a read-only, public-domain sample library (MP4/HLS, image, audio). Put the manual URL and pairing PIN in the App Review notes; do not rely on Bonjour for review.
+- [ ] Keep the demo stable through review: owned hostname and certificate, seeded media, rate limiting, no destructive endpoints, and a documented PIN rotation after review.
+- [ ] Verify the review path end to end: enter URL manually, pair, browse, direct play, HLS, image, and direct download. Exercise conversion only if `download_jobs` is enabled.
+- [ ] Write review notes explaining that the app is a client for a user-hosted server and that no account is created in-app.
+- [ ] Record a short walkthrough video as a review fallback.
+- [ ] Create a release checklist covering signing, version, privacy, screenshots, IAP, review notes, TestFlight, and phased release.
+- [ ] Create a hotfix and rollback playbook, including the documented no-rollback reality of App Store releases.
 
 ---
 
@@ -198,56 +247,48 @@ xcodebuild archive \
 | `v1.0.0-rc.N` | Internal plus external TestFlight, optional Beta App Review | No |
 | `v1.0.0` | Verify the uploaded build, then submit that same build | Yes |
 
-- `[ ]` Add `.github/workflows/release.yml` triggered by `v*` tags.
-- `[ ]` Put the release job behind the protected `production` environment.
-- `[ ]` Derive the TestFlight channel from the tag suffix; do not expose prerelease tags to the App Store listing.
-- `[ ]` Strip the SemVer prerelease suffix from `CFBundleShortVersionString`; keep a single monotonic `CFBundleVersion` counter such as `github.run_number + 1000`.
-- `[ ]` Import the distribution certificate and provisioning profile from secrets.
-- `[ ]` Archive and export with `method=app-store-connect`.
-- `[ ]` Upload the build to TestFlight using the App Store Connect API key.
-- `[ ]` Fail closed when signing or upload credentials are missing.
-- `[ ]` Promote the same tested build to App Store review; do not rebuild.
+- [ ] Add `.github/workflows/release.yml` triggered by `v*` tags.
+- [ ] Put the release job behind the protected `production` environment.
+- [ ] Derive the TestFlight channel from the tag suffix; do not expose prerelease tags to the App Store listing.
+- [ ] Strip the SemVer prerelease suffix from `CFBundleShortVersionString`; keep a single monotonic `CFBundleVersion` counter such as `github.run_number + 1000`.
+- [ ] Import the distribution certificate and provisioning profile from secrets.
+- [ ] Archive and export with `method=app-store-connect`.
+- [ ] Upload the build to TestFlight using the App Store Connect API key.
+- [ ] Fail closed when signing or upload credentials are missing.
+- [ ] Promote the same tested build to App Store review; do not rebuild.
 
 ---
 
 ## 8. P1 — Release QA
 
-- `[ ]` Run internal TestFlight testing.
-- `[ ]` Verify the functional matrix:
-  - `[ ]` Bonjour discovery, pairing, manual host/port, reconnect after network change.
-  - `[ ]` Direct play and HLS video, portrait/landscape/square, subtitles, and audio-only playback.
-  - `[ ]` Background audio, Lock Screen controls, interruptions, headphone disconnect.
-  - `[ ]` AirPlay, Picture-in-Picture, full-screen rotation and dismissal.
-  - `[ ]` Image browsing, zoom, paging, save-to-Photos permission.
-  - `[ ]` Direct download, converted download, pause/resume, Wi-Fi-only, expired-job retry, offline playback.
-  - `[ ]` StoreKit sandbox: $9.99 monthly subscription purchase, renewal disclosure, manage/cancel path, and $99 one-time tip; no feature gating.
-  - `[ ]` Capability matrix: `capability_version` 4 with and without `download_jobs`, version 3 core-only, and missing/`< 3` shows the update screen.
-  - `[ ]` Unsupported-server path: pair and connect against a server reporting `capability_version` 2, or omitting it; the update screen appears, no playback or download calls are made, and "Try Again" recovers after the server is updated.
-  - `[ ]` Endpoint API identity check: matching `server_id`, mismatched `server_id`, 404 fallback, and malformed endpoint entries.
-- `[ ]` Verify VoiceOver, Dynamic Type, dark mode, and all supported orientations.
-- `[ ]` Run external TestFlight testing and Beta App Review if needed.
-- `[ ]` Submit the tested build to App Store review.
-- `[ ]` Enable phased release after approval.
+- [ ] Run internal TestFlight testing on a physical iPhone and iPad with the
+      packaged Apple Silicon server. Record OS versions, build IDs, media
+      fixtures, failures and retest results before submission.
+- [ ] Run the §1 regressions on the candidate. Verify authenticated Direct
+      Play, HLS playlists and segments, seeking, AirPlay, PiP and background
+      audio over LAN and remote HTTPS. Test network loss and server restart.
+- [ ] Exercise MP4, MKV, AVI/WMV, HEVC, incompatible audio, FLAC/Opus,
+      embedded and sidecar subtitles, long videos and corrupt files.
+      Confirm actionable errors and recovery without restarting the app.
+- [ ] Verify the functional matrix:
+  - [ ] Bonjour discovery, pairing, manual host/port, reconnect after network change.
+  - [ ] Direct play and HLS video, portrait/landscape/square, subtitles, and audio-only playback.
+  - [ ] Background audio, Lock Screen controls, interruptions, headphone disconnect.
+  - [ ] AirPlay, Picture-in-Picture, full-screen rotation and dismissal.
+  - [ ] Image browsing, zoom, paging, save-to-Photos permission.
+  - [ ] Direct download, converted download, pause/resume, Wi-Fi-only, expired-job retry, offline playback.
+  - [ ] StoreKit sandbox: $9.99 monthly subscription purchase, renewal disclosure, manage/cancel path, and $99 one-time tip; no feature gating.
+  - [ ] Capability matrix: `capability_version` 4 with and without `download_jobs`, version 3 core-only, and missing/`< 3` shows the update screen.
+  - [ ] Unsupported-server path: pair and connect against a server reporting `capability_version` 2, or omitting it; the update screen appears, no playback or download calls are made, and "Try Again" recovers after the server is updated.
+  - [ ] Endpoint API identity check: matching `server_id`, mismatched `server_id`, 404 fallback, and malformed endpoint entries.
+- [ ] Verify VoiceOver, Dynamic Type, dark mode, and all supported orientations.
+- [ ] Run external TestFlight testing and Beta App Review if needed.
+- [ ] Submit the tested build to App Store review.
+- [ ] Enable phased release after approval.
 
 ---
 
-## 9. P2 — After the First Build
-
-Not v1.0 blockers; do not delay TestFlight for these.
-
-- `[ ]` Optionally create a GitHub Release from the same tag after the App Store build; it is not a v1.0 requirement.
-- `[ ]` Mark beta tags as GitHub prereleases if GitHub Releases are adopted.
-- `[ ]` Attach dSYM archives and checksums.
-- `[ ]` Link to TestFlight and the App Store listing.
-- `[ ]` Add one XCUITest smoke test target and run it on a single simulator.
-- `[ ]` Commit/enable dependency automation (Dependabot or Renovate).
-- `[ ]` Cache SwiftPM dependencies and build output; review macOS minutes and caching costs.
-- `[ ]` Establish a crash and feedback loop through App Store Connect and TestFlight; optionally add MetricKit.
-- `[ ]` Decide the release cadence.
-
----
-
-## 10. First Release Sequence
+## 9. First Release Sequence
 
 1. Resolve the remaining §0 inputs: demo server owner/credentials, App Store Connect product creator, and subscription-review acceptance.
 2. Close the §1 server-compatibility gaps and land the regression tests.
@@ -262,7 +303,47 @@ Not v1.0 blockers; do not delay TestFlight for these.
 
 ---
 
-## 11. Explicitly Deferred
+## 10. Definition of Done for v1.0
+
+- [ ] Both download blockers and all §1 P1 scenarios pass on the tested release pair.
+
+- [ ] Re-audit the release candidate against the latest `contracts/openapi.yaml` before tagging `v1.0.0`.
+- [ ] Server compatibility has explicit logging, 404 handling, and regression tests.
+- [ ] The default branch is protected and required CI passes on a clean checkout.
+- [ ] Tag `v1.0.0` archives and uploads to TestFlight without manual local steps.
+- [ ] Privacy manifest, privacy policy, support page, and nutrition labels are ready.
+- [ ] App Store Connect record, IAPs, signing assets, and metadata are ready.
+- [ ] A demo server and review notes are available for App Review.
+- [ ] The release QA matrix passes on the tested build.
+- [ ] The tested build is submitted to and approved by App Store review.
+- [ ] The release is live with phased rollout.
+
+---
+
+## 11. P2 — After v1.0
+
+Not v1.0 blockers; do not delay TestFlight for these.
+
+- [ ] Optionally create a GitHub Release from the same tag after the App Store build; it is not a v1.0 requirement.
+- [ ] Mark beta tags as GitHub prereleases if GitHub Releases are adopted.
+- [ ] Attach dSYM archives and checksums.
+- [ ] Link to TestFlight and the App Store listing.
+- [ ] Add one XCUITest smoke test target and run it on a single simulator.
+- [ ] Commit/enable dependency automation (Dependabot or Renovate).
+- [ ] Cache SwiftPM dependencies and build output; review macOS minutes and caching costs.
+- [ ] Establish a crash and feedback loop through App Store Connect and TestFlight; optionally add MetricKit.
+- [ ] Decide the release cadence.
+
+---
+
+### Product improvements to consider
+
+- [ ] Coordinate persistent identity migration, cross-device profiles and disconnected progress reconciliation with the server.
+- [ ] Consider Continue Watching, playback information, connection type, download size estimates, additional track selection and converted-file subtitles.
+- [ ] Revisit controller decomposition after the lifecycle tests are in place.
+- [ ] Defer new platforms, library aggregation, catalog indexing and additional decoder frameworks.
+
+### Other deferred work
 
 - `fastlane match` or other signing services.
 - Semantic-release or conventional-commit-driven version calculation.
@@ -271,18 +352,3 @@ Not v1.0 blockers; do not delay TestFlight for these.
 - Fully automated App Store submission and release.
 - macOS notarization, which is not required for App Store distribution.
 - Adaptive bitrate and MPEG-DASH. Both are post-1.0 server work.
-
----
-
-## 12. Definition of Done for v1.0
-
-- `[ ]` Re-audit the release candidate against the latest `contracts/openapi.yaml` before tagging `v1.0.0`.
-- `[ ]` Server compatibility has explicit logging, 404 handling, and regression tests.
-- `[ ]` The default branch is protected and required CI passes on a clean checkout.
-- `[ ]` Tag `v1.0.0` archives and uploads to TestFlight without manual local steps.
-- `[ ]` Privacy manifest, privacy policy, support page, and nutrition labels are ready.
-- `[ ]` App Store Connect record, IAPs, signing assets, and metadata are ready.
-- `[ ]` A demo server and review notes are available for App Review.
-- `[ ]` The release QA matrix passes on the tested build.
-- `[ ]` The tested build is submitted to and approved by App Store review.
-- `[ ]` The release is live with phased rollout.
