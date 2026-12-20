@@ -498,7 +498,7 @@ public final class AppEnvironment {
                     }
 
                     self.client = success.client
-                    downloads?.updateClient(success.client)
+                    downloads?.updateClient(success.client, serverID: success.info.serverID)
                     self.updateServerInfo(success.info)
                     bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: success.client)
 
@@ -548,7 +548,7 @@ public final class AppEnvironment {
         try? repository?.save(bookmark)
         reloadBookmarks()
         client = nil
-        downloads?.updateClient(nil)
+        downloads?.updateClient(nil, serverID: nil)
         serverInfo = nil
 
         if sawUnsupportedServer {
@@ -820,7 +820,7 @@ public final class AppEnvironment {
         connectionTask = nil
         connectionTaskID = nil
         client = nil
-        downloads?.updateClient(nil)
+        downloads?.updateClient(nil, serverID: nil)
         serverInfo = nil
         activeServer = nil
         needsRePairing = false
@@ -941,7 +941,7 @@ public final class AppEnvironment {
     private func handleUnauthorized() {
         guard isConnected else { return }
         client = nil
-        downloads?.updateClient(nil)
+        downloads?.updateClient(nil, serverID: nil)
         serverInfo = nil
         needsRePairing = true
         let message = "This server no longer accepts the saved pairing. Re-pair to continue."
@@ -1025,7 +1025,7 @@ public final class AppEnvironment {
         try tokenStore.saveToken(response.clientToken, for: bookmark.id)
 
         self.client = client
-        downloads?.updateClient(client)
+        downloads?.updateClient(client, serverID: bookmark.serverID)
         updateServerInfo(info)
         bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
 
@@ -1071,7 +1071,7 @@ public final class AppEnvironment {
         try tokenStore.saveToken(response.clientToken, for: updated.id)
 
         self.client = client
-        downloads?.updateClient(client)
+        downloads?.updateClient(client, serverID: updated.serverID)
         updateServerInfo(info)
         updated = await mergingAdvertisedEndpoints(into: updated, using: client)
 

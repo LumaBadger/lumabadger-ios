@@ -27,7 +27,7 @@ A modern, native iOS and iPadOS client application written in Swift and SwiftUI 
 | **API Contract** | `contracts/openapi.yaml` | Server-owned OpenAPI contract; the client implements it and never redefines it |
 | **Local Discovery** | `Network.framework` (`NWBrowser`) | Native, robust Bonjour/mDNS service discovery |
 | **Offline Storage** | `URLSessionConfiguration.background` + Application Support files | Background downloads and server-converted artifacts resilient to app suspension |
-| **Local State** | `GRDB.swift` (SQLite `DatabaseQueue`) | Saved servers, watch-progress cache, offline registry, and conversion job state |
+| **Local State** | `GRDB.swift` (SQLite `DatabaseQueue`) | Saved servers, server-scoped offline registry, and conversion job state |
 | **Monetization** | `StoreKit 2` | Consumable tipping tokens ("Buy a Coffee", "Year of Coffee") |
 
 ---
@@ -107,12 +107,15 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 
 ## 6. Offline Downloads & Server Conversion
 
+- **Server ownership:** Downloads belong to the server that provided them. Switching between verified addresses for the same server keeps its downloads. Renaming the server or Mac changes its identity. Old copies stay playable from Downloads, but cannot resume transfers or submit progress through the new identity.
+- **Upgrading:** Completed files from versions without server ownership appear as **Local only**. To link a file to a server or restart an unfinished transfer, open Browse on that server and start a fresh download.
+- **Verification:** The app checks HTTP status, media type, assembled file size and byte ranges before storing a completed file. It acknowledges converted files only after successful storage.
 - **Direct downloads:** With Conversion Quality set to Original, when AVFoundation can play the source container, the client downloads the server's original file.
 - **Server conversion:** When the source is not playable locally (for example MKV, AVI, or WMV), the client asks the server to convert it if the server advertises `download_jobs` with `capability_version >= 4`. Otherwise the item is shown as "Not Available Offline."
 - **Conversion quality:** A separate Conversion Quality setting defaults to Original. Explicit 480p, 720p, and 1080p choices appear only when the server advertises `download_quality_renditions` with `capability_version >= 6`; older servers show Original only. A selected height is a maximum: the server scales larger sources down, may remux or copy smaller compatible sources, and never upscales. An explicit quality applies to all new video downloads, including files AVFoundation could otherwise play, and those downloads use the server's download-job path. Audio and images ignore the setting. The playback Streaming Quality setting is independent. The requested quality is saved with each job so retries reuse it.
 - **Job lifecycle:** `POST /api/v1/downloads` creates a job or reuses a ready one. The client polls `GET /api/v1/downloads/{job_id}` every 2 seconds, backing off to 10 seconds, through `queued`, `converting`, `ready`, `failed`, `canceled`, and `expired`.
 - **Artifact transfer:** Once ready, the client downloads `GET /api/v1/downloads/{job_id}/file`, resumes with Range requests when possible, verifies the reported size, moves the artifact into Application Support/Downloads, and sends `POST /api/v1/downloads/{job_id}/acknowledge`.
-- **Cleanup and retries:** Canceling or deleting a job calls `DELETE /api/v1/downloads/{job_id}`. A `410` or expired job is marked failed and offers a fresh conversion; `409` returns to polling; `416` restarts the transfer.
+- **Cleanup and retries:** When connected to the owning server, canceling or deleting an unacknowledged job calls `DELETE /api/v1/downloads/{job_id}`. A `410` or expired job is marked failed and offers a fresh conversion; `409` returns to polling; `416` restarts the transfer.
 - **Failure handling:** Network, authentication, server-capacity, and device-storage failures are classified into actionable messages instead of raw `NSURLError` text. Interrupted transfers keep their resume data and pause with the reason; a background task that disappears or a completed file missing from disk is detected on the next launch so the user can retry.
 - **Storage guard:** Before a direct download starts, the client requires the expected file size plus a 250 MB reserve. Server conversions require the reserve before the job is created, and the exact artifact size is checked again once the job is ready.
 - **Network policy:** A Wi-Fi Only setting makes new downloads wait for Wi-Fi. Tasks already running keep their current connection, and paused transfers resume under the policy they started with.
@@ -144,7 +147,7 @@ TabView
 ├── Tab 2: "Downloads"
 │   └── Offline media manager (conversion progress, storage usage, play, delete)
 └── Tab 3: "Settings"
-    ├── Streaming quality preferences (Original, 1080p, 720p; Original-only when unsupported)
+    ├── Streaming quality preferences (Original, 1080p, 720p, 480p; Original-only when unsupported)
     ├── Conversion quality (Original, 1080p, 720p, 480p) when explicit renditions are supported
     ├── Connection details and saved connection addresses
     ├── Saved servers and cache management

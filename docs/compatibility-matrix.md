@@ -41,6 +41,7 @@ Features are gated on `capability_version` plus the advertised capability list â
 Additional degradation rules:
 
 - A capability mismatch records the server's `version` and `capability_version` through `ServerDiagnostics` for support correlation. Tokens and paired URLs are never logged.
+- Offline records use the existing `server_id` and `media_id`. A different identity, including after a rename, cannot take over another server's transfers. Older unowned files stay local only. Original and converted downloads require a valid full or resumed response before completion.
 - Conversion readiness can disappear between requests. When the server reports `FFMPEG_UNAVAILABLE` or `DISK_LOW` during job creation, polling, or a failed/canceled/expired job, the client refreshes its cached capability list so the UI stops offering conversion. The original-file download path is never gated on conversion readiness.
 - A `403` response may be an operating-system privacy denial rather than an authentication problem. The client shows the server's actionable message (which names the binary that needs Full Disk Access), keeps it distinct from the `401` pairing failure, and classifies a download `403` as a non-retryable access-denied failure.
 - Explicit streaming quality requires `capability_version >= 6` and `quality_selection`. Explicit download renditions require `capability_version >= 6`, `download_jobs`, and `download_quality_renditions`.

@@ -6,6 +6,8 @@ Verification: `cd Packages/OpenVideoKit && swift test --disable-sandbox`
 
 All audited endpoints and schemas are implemented by the local Swift client. The published client/server compatibility matrix (implemented contract version, supported endpoints, capability floor, and graceful degradation) is `docs/compatibility-matrix.md`.
 
+Offline storage uses a local composite key for server and media IDs. Only the original media ID goes on the wire. Both download paths validate HTTP 200/206, media type, byte ranges and file length before publication. Legacy transfers cannot be retried against an unidentified server.
+
 Download contract: the download operations in `contracts/openapi.yaml` — job creation (`202` for a new job, `200` for a reused active one), polling, artifact download, acknowledge, and cancel — are canonical. The server repository's `DOWNLOAD_CLIENT.md` is a non-normative companion guide; the client's `contracts/openapi.yaml` copy is byte-identical to the server's (contract v11.5.0). Both create responses are covered by client tests: the `202` new-job response and the `200` reused-active-job response decode into the same `DownloadJob` shape (`Packages/OpenVideoKit/Tests/OpenVideoNetworkTests/DownloadJobTests.swift:93`, `Packages/OpenVideoKit/Tests/OpenVideoNetworkTests/DownloadJobTests.swift:132`).
 
 Capability gating: explicit streaming quality requires `capability_version >= 6` plus `quality_selection`; explicit download renditions require `capability_version >= 6` plus `download_quality_renditions` and `download_jobs`. Older servers show Original-only quality controls. Inside the client, `DownloadQuality` persists `p1080`/`p720`/`p480` and sends only the wire values `1080p`/`720p`/`480p`.

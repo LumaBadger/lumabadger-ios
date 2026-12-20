@@ -92,6 +92,27 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
         self.requestedQuality = requestedQuality
     }
 
+    /// Server media IDs are unique only within a server. Keep one reversible
+    /// storage key for SQLite, URLSession task descriptions and file hashing.
+    public static func storageID(serverID: String, mediaID: String) -> String {
+        "ov1:" + Data(serverID.utf8).base64EncodedString() + ":" + mediaID
+    }
+
+    public static func owner(of id: String) -> String? {
+        let fields = id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+        guard fields.count == 3, fields[0] == "ov1", !fields[2].isEmpty,
+              let data = Data(base64Encoded: String(fields[1])),
+              let owner = String(data: data, encoding: .utf8), !owner.isEmpty else { return nil }
+        return owner
+    }
+
+    public var serverID: String? { Self.owner(of: id) }
+
+    public var mediaID: String {
+        guard serverID != nil else { return id }
+        return String(id.split(separator: ":", maxSplits: 2)[2])
+    }
+
     public var progress: Double {
         if state.isConverting, let jobProgress {
             return min(max(jobProgress, 0), 1)

@@ -41,10 +41,11 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ### Blocker 1 — Keep downloads attached to their owning server
 
-- [ ] Scope offline records, file paths, task identifiers, resume data and
+- [x] Scope offline records, file paths, task identifiers, resume data and
       browser indicators by verified server identity and media ID. Preserve
-      unassigned legacy downloads for local access until ownership is confirmed.
-- [ ] Route retries, polling, cancellation, acknowledgement and progress to
+      completed legacy files for local use only. Restart unfinished downloads
+      manually from Browse. A rename retains the old association.
+- [x] Route retries, polling, cancellation, acknowledgement and progress to
       the owning server. Pause server operations when it is unavailable.
       Reconnect through another verified address without duplicating downloads.
 - [ ] Test two servers with identical source IDs and relative paths but
@@ -54,10 +55,12 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ### Blocker 2 — Verify downloads before marking them complete
 
-- [ ] Validate the HTTP response in the URLSession download completion
+- [x] Validate the HTTP response in the URLSession download completion
       delegate before moving a file. Check full versus resumed responses,
       range consistency, content and expected final size when known.
       Preserve any valid prior copy until replacement succeeds.
+- [x] 225 Swift tests passed, including ownership, migration, byte ranges,
+      truncation and delegate HTTP errors. The simulator package compiled.
 - [ ] Exercise original and converted transfers with 200, valid 206, invalid
       ranges, 401, 403, 404, 410, 416, 503, truncated data and insufficient
       local disk space. Include HTTP errors delivered without transport errors.

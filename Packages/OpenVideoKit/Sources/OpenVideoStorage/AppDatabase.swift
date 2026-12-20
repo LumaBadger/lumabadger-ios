@@ -124,6 +124,18 @@ public final class AppDatabase: Sendable {
             try db.drop(table: "watch_progress")
         }
 
+        // Pre-v13 transfers have no provable owner. Keep finished local files
+        // and leave interrupted records visible with manual restart guidance.
+        migrator.registerMigration("v13_detach_unowned_downloads") { db in
+            try db.execute(sql: """
+                UPDATE offline_media SET job_id = NULL, resume_data = NULL,
+                    server_status = NULL, job_progress = NULL, expires_at = NULL;
+                UPDATE offline_media SET state = 'failed', error_code = 'UNASSIGNED',
+                    error_message = 'Start a new download from the original server in Browse.'
+                    WHERE state != 'completed';
+                """)
+        }
+
         return migrator
     }
 }

@@ -320,10 +320,12 @@ public struct FileBrowserView: View {
             downloadError = "Offline storage is unavailable on this device."
             return
         }
+        let owner = manager.serverID
         Task {
+            guard manager.serverID == owner else { return }
             if let record = manager.record(for: item.id),
                record.serverStatus == DownloadJobStatus.ready.rawValue {
-                await manager.retryConversion(id: item.id, quality: quality)
+                await manager.retryConversion(id: record.id, quality: quality)
             } else {
                 await manager.startConversion(item: item, quality: quality)
             }

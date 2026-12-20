@@ -102,7 +102,7 @@ public struct DownloadsTabView: View {
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { item in
             Text(
-                item.isServerJob
+                item.isServerJob && manager?.owns(item.id) == true
                     ? "The downloaded file and its server conversion will be removed."
                     : "The downloaded file will be removed from this device."
             )
@@ -110,9 +110,9 @@ public struct DownloadsTabView: View {
         .fullScreenCover(item: playingVideo) { item in
             if let url = item.playableLocalURL {
                 VideoPlayerView(
-                    mediaID: item.id,
+                    mediaID: item.mediaID,
                     title: item.name,
-                    client: app.client,
+                    client: manager?.owns(item.id) == true ? app.client : nil,
                     localURL: url
                 )
                 .id(item.id)
@@ -121,9 +121,9 @@ public struct DownloadsTabView: View {
         .sheet(item: playingAudio) { item in
             if let url = item.playableLocalURL {
                 AudioPlayerView(
-                    mediaID: item.id,
+                    mediaID: item.mediaID,
                     title: item.name,
-                    client: app.client,
+                    client: manager?.owns(item.id) == true ? app.client : nil,
                     localURL: url
                 )
                 .id(item.id)
@@ -167,6 +167,12 @@ public struct DownloadsTabView: View {
                     Text(item.name)
                         .font(.body)
                         .lineLimit(2)
+
+                    Text(item.serverID.flatMap { owner in
+                        app.bookmarks.first { $0.serverID == owner }?.name ?? owner
+                    } ?? "Local only")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                     HStack(spacing: 8) {
                         Text(statusText(for: item))
@@ -278,7 +284,7 @@ public struct DownloadsTabView: View {
                     .font(.title2)
             }
             .buttonStyle(.borderless)
-            .disabled(app.client == nil || (!item.isServerJob && !item.supportsOfflinePlayback))
+            .disabled(manager?.owns(item.id) != true || (!item.isServerJob && !item.supportsOfflinePlayback))
             .accessibilityLabel(
                 item.isServerJob
                     ? "Resume conversion"
@@ -292,9 +298,9 @@ public struct DownloadsTabView: View {
             manager?.resumeJob(id: item.id)
             return
         }
-        guard let client = app.client else { return }
+        guard manager?.owns(item.id) == true, let client = app.client else { return }
         do {
-            let request = try client.downloadRequest(mediaID: item.id)
+            let request = try client.downloadRequest(mediaID: item.mediaID)
             manager?.resume(id: item.id, request: request)
         } catch {
             manager?.lastError = error.localizedDescription

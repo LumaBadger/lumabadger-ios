@@ -30,6 +30,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     private let repository: OfflineMediaRepository
     private var session: URLSession!
     private var persistedProgress: [String: Int64] = [:]
+    public private(set) var serverID: String?
     private var client: OpenVideoAPIClient?
     private var pollingTasks: [String: Task<Void, Never>] = [:]
 
@@ -58,16 +59,19 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     /// Attaches the active server client. Conversion polling only runs while a
     /// client is available; records stay intact across disconnects.
-    public func updateClient(_ client: OpenVideoAPIClient?) {
-        self.client = client
-        if client == nil {
-            for task in pollingTasks.values {
-                task.cancel()
-            }
-            pollingTasks.removeAll()
-        } else {
+    public func updateClient(_ client: OpenVideoAPIClient?, serverID: String?) {
+        for task in pollingTasks.values { task.cancel() }
+        pollingTasks.removeAll()
+        self.serverID = client == nil ? nil : serverID
+        self.client = serverID?.isEmpty == false ? client : nil
+        if self.client != nil {
             Task { await resumePendingJobs() }
         }
+    }
+
+    public func owns(_ id: String) -> Bool {
+        guard let serverID, client != nil else { return false }
+        return OfflineMedia.owner(of: id) == serverID
     }
 
     /// Background tasks do not survive a reinstall, and the system may drop
@@ -118,28 +122,35 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     public func record(for id: String) -> OfflineMedia? {
-        items.first { $0.id == id }
+        guard let serverID else { return nil }
+        let key = OfflineMedia.storageID(serverID: serverID, mediaID: id)
+        return items.first { $0.id == key }
     }
 
     // MARK: - Direct downloads
 
     public func enqueue(_ request: URLRequest, item: MediaItem) {
+        guard let serverID, let client, request.url == (try? client.downloadRequest(mediaID: item.id).url) else {
+            lastError = "Reconnect to verify the download server."
+            return
+        }
+        let id = OfflineMedia.storageID(serverID: serverID, mediaID: item.id)
         guard ensureFreeSpace(
             expectedBytes: item.sizeBytes,
             alreadyDownloaded: 0,
-            id: item.id
+            id: id
         ) else {
             return
         }
 
         var request = request
         request.allowsCellularAccess = allowsCellularDownloads
-        pollingTasks[item.id]?.cancel()
-        pollingTasks[item.id] = nil
+        pollingTasks[id]?.cancel()
+        pollingTasks[id] = nil
         do {
             try repository.save(
                 OfflineMedia(
-                    id: item.id,
+                    id: id,
                     name: item.name,
                     kind: item.kind,
                     state: .downloading,
@@ -153,7 +164,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         }
 
         let task = session.downloadTask(with: request)
-        task.taskDescription = item.id
+        task.taskDescription = id
         task.resume()
         refresh()
     }
@@ -163,18 +174,19 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     /// Starts a server-side download job for a conversion or an explicit
     /// rendition of an otherwise playable file.
     public func startConversion(item: MediaItem, quality: DownloadQuality? = nil) async {
-        guard let client else {
+        guard let client, let serverID else {
             lastError = "Connect to your server before converting media."
             return
         }
 
-        if let existing = try? repository.find(id: item.id) {
+        let id = OfflineMedia.storageID(serverID: serverID, mediaID: item.id)
+        if let existing = try? repository.find(id: id) {
             if existing.state == .completed || existing.state.isActive {
                 refresh()
                 return
             }
             if existing.state == .paused, existing.jobID != nil {
-                resumeJob(id: item.id)
+                resumeJob(id: id)
                 return
             }
             if let jobID = existing.jobID,
@@ -182,7 +194,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                existing.errorCode != "EXPIRED",
                existing.errorCode != "FILE_MISSING" {
                 do {
-                    try startArtifactDownload(id: item.id, jobID: jobID, resumeData: existing.resumeData)
+                    try startArtifactDownload(id: id, jobID: jobID, resumeData: existing.resumeData)
                 } catch {
                     lastError = error.localizedDescription
                 }
@@ -193,10 +205,11 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             }
         }
 
+        guard owns(id) else { return }
         guard ensureFreeSpace(
             expectedBytes: nil,
             alreadyDownloaded: 0,
-            id: item.id
+            id: id
         ) else {
             return
         }
@@ -204,7 +217,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         do {
             try repository.save(
                 OfflineMedia(
-                    id: item.id,
+                    id: id,
                     name: item.name,
                     kind: item.kind,
                     state: .queued,
@@ -217,24 +230,24 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             refresh()
 
             let job = try await client.createDownloadJob(mediaID: item.id, quality: quality)
-            try repository.updateJob(id: item.id, job: job)
+            try repository.updateJob(id: id, job: job)
             refresh()
 
             if job.status == .ready {
-                try startArtifactDownload(id: item.id, jobID: job.id)
+                try startArtifactDownload(id: id, jobID: job.id)
             } else {
-                beginPolling(id: item.id)
+                beginPolling(id: id)
             }
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             try? repository.markFailed(
-                id: item.id,
+                id: id,
                 message: message,
                 code: (error as? DownloadJobError)?.code
             )
             refresh()
             lastError = message
-            if (error as? DownloadJobError)?.isConversionReadinessLost == true {
+            if owns(id), (error as? DownloadJobError)?.isConversionReadinessLost == true {
                 onConversionReadinessLost?()
             }
         }
@@ -245,6 +258,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     /// Pass `quality` to use a newly selected setting; otherwise the quality
     /// recorded with the original job is reused.
     public func retryConversion(id: String, quality: DownloadQuality? = nil) async {
+        guard owns(id) else { return }
         guard let record = try? repository.find(id: id) else { return }
 
         if record.serverStatus == DownloadJobStatus.ready.rawValue,
@@ -263,8 +277,9 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             try? await client.cancelDownloadJob(id: jobID)
         }
 
+        guard owns(id) else { return }
         let item = MediaItem(
-            id: record.id,
+            id: record.mediaID,
             name: record.name,
             path: "",
             kind: record.kind,
@@ -276,6 +291,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     /// Resumes a paused conversion or its artifact download.
     public func resumeJob(id: String) {
+        guard owns(id) else { return }
         guard let record = try? repository.find(id: id) else { return }
         if record.state == .failed {
             Task { await retryConversion(id: id) }
@@ -307,7 +323,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         refresh()
         let active = await currentTaskIDs()
 
-        for item in items where item.jobID != nil {
+        for item in items where owns(item.id) && item.jobID != nil {
             switch item.state {
             case .queued, .converting, .pending:
                 beginPolling(id: item.id)
@@ -356,6 +372,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     public func resume(id: String, request: URLRequest) {
+        guard owns(id), let client, let item = try? repository.find(id: id),
+              request.url == (try? client.downloadRequest(mediaID: item.mediaID).url) else { return }
         if let record = try? repository.find(id: id), record.jobID != nil {
             resumeJob(id: id)
             return
@@ -387,7 +405,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         pollingTasks[id] = nil
 
         let record = try? repository.find(id: id)
-        if let jobID = record?.jobID, record?.acknowledged == false, let client {
+        if owns(id), let jobID = record?.jobID, record?.acknowledged == false, let client {
             Task {
                 try? await client.cancelDownloadJob(id: jobID)
             }
@@ -408,6 +426,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     // MARK: - Polling
 
     private func beginPolling(id: String) {
+        guard owns(id) else { return }
         pollingTasks[id]?.cancel()
         pollingTasks[id] = Task { [weak self] in
             await self?.poll(id: id)
@@ -416,7 +435,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
     private func poll(id: String) async {
         var delay: Double = 2
-        while !Task.isCancelled {
+        while !Task.isCancelled && owns(id) {
             guard let client else { return }
             guard let record = try? repository.find(id: id), let jobID = record.jobID else {
                 return
@@ -441,6 +460,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                     break
                 }
             } catch let error as DownloadJobError {
+                guard !Task.isCancelled, owns(id) else { return }
                 if error.isConversionReadinessLost {
                     onConversionReadinessLost?()
                 }
@@ -465,6 +485,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     private func startArtifactDownload(id: String, jobID: String, resumeData: Data? = nil) throws {
+        guard owns(id) else { return }
         guard let client else { return }
 
         let record = try? repository.find(id: id)
@@ -492,6 +513,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     }
 
     private func acknowledgeIfNeeded(id: String) async {
+        guard owns(id) else { return }
         guard let record = try? repository.find(id: id),
               record.state == .completed,
               let jobID = record.jobID,
@@ -511,6 +533,11 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     private func currentTaskIDs() async -> Set<String> {
         await withCheckedContinuation { continuation in
             session.getAllTasks { tasks in
+                for task in tasks {
+                    if let id = task.taskDescription, OfflineMedia.owner(of: id) == nil {
+                        task.cancel()
+                    }
+                }
                 continuation.resume(returning: Set(tasks.compactMap(\.taskDescription)))
             }
         }
@@ -594,7 +621,9 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
-        guard let id = downloadTask.taskDescription else { return }
+        guard let id = downloadTask.taskDescription, OfflineMedia.owner(of: id) != nil,
+              let response = downloadTask.response as? HTTPURLResponse,
+              [200, 206].contains(response.statusCode) else { return }
         Task { @MainActor [weak self] in
             self?.applyProgress(id: id, written: totalBytesWritten, expected: totalBytesExpectedToWrite)
         }
@@ -604,7 +633,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         if let index = items.firstIndex(where: { $0.id == id }) {
             if items[index].state == .downloading || items[index].state == .pending {
                 items[index].downloadedBytes = written
-                if expected > 0 {
+                if expected > 0 && items[index].totalBytes <= 0 {
                     items[index].totalBytes = expected
                 }
                 items[index].state = .downloading
@@ -613,7 +642,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         let marker = persistedProgress[id] ?? 0
         if written - marker >= 1_000_000 || expected == written {
             persistedProgress[id] = written
-            try? repository.updateProgress(id: id, downloadedBytes: written, totalBytes: expected)
+            try? repository.updateProgress(id: id, downloadedBytes: written, totalBytes: 0)
         }
     }
 
@@ -622,39 +651,26 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
-        guard let id = downloadTask.taskDescription else { return }
+        guard let id = downloadTask.taskDescription, OfflineMedia.owner(of: id) != nil else { return }
         do {
-            let existing = try repository.find(id: id)
-            let displayName = existing?.name ?? downloadTask.response?.suggestedFilename ?? "media"
-            let extensionName = existing?.artifactExtension
-                ?? (displayName as NSString).pathExtension
-            let baseName = (displayName as NSString).deletingPathExtension
-            let fileName = extensionName.isEmpty ? displayName : "\(baseName).\(extensionName)"
-            let destination = try OfflineStorage.destination(for: id, name: fileName)
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: location, to: destination)
-            OfflineStorage.excludeFromBackup(destination)
-            let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
+            guard let record = try repository.find(id: id), record.state == .downloading else { return }
+            let attributes = try FileManager.default.attributesOfItem(atPath: location.path)
             let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-
-            let expectedSize = existing?.jobID != nil ? (existing?.totalBytes ?? 0) : 0
-            if expectedSize > 0, size != expectedSize {
-                try? FileManager.default.removeItem(at: destination)
-                try repository.markFailed(
-                    id: id,
-                    message: "The downloaded file did not match the size the server reported.",
-                    code: "SIZE_MISMATCH"
-                )
-            } else {
-                try repository.markCompleted(id: id, localPath: destination.path, totalBytes: size)
-            }
-        } catch {
-            let failure = DownloadFailureClassifier.classify(error)
-            try? repository.markFailed(
-                id: id,
-                message: failure.message,
-                code: failure.code
+            try DownloadResponseValidator.validate(
+                downloadTask.response, fileSize: size, expectedSize: record.totalBytes
             )
+            let destination = try OfflineStorage.destination(for: id, name: "media." + record.playbackExtension)
+            let files = FileManager.default
+            if files.fileExists(atPath: destination.path) {
+                _ = try files.replaceItemAt(destination, withItemAt: location)
+            } else {
+                try files.moveItem(at: location, to: destination)
+            }
+            OfflineStorage.excludeFromBackup(destination)
+            try repository.markCompleted(id: id, localPath: destination.path, totalBytes: size)
+        } catch {
+            handleFailure(id: id, task: downloadTask, error: error)
+            return
         }
         Task { @MainActor [weak self] in
             self?.refresh()
@@ -671,7 +687,11 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         task: URLSessionTask,
         didCompleteWithError error: Error?
     ) {
-        guard let error, let id = task.taskDescription else { return }
+        guard let error, let id = task.taskDescription, OfflineMedia.owner(of: id) != nil else { return }
+        handleFailure(id: id, task: task, error: error)
+    }
+
+    nonisolated private func handleFailure(id: String, task: URLSessionTask, error: Error) {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             return
@@ -679,7 +699,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
         let status = (task.response as? HTTPURLResponse)?.statusCode
         switch status {
-        case 409:
+        case 409 where (try? repository.find(id: id))?.jobID != nil:
             try? repository.clearResumeData(id: id)
             try? repository.updateState(id: id, state: .converting)
             Task { @MainActor [weak self] in
@@ -713,7 +733,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             break
         }
 
-        let failure = DownloadFailureClassifier.classify(error, statusCode: status)
+        let failure = (error as? DownloadFailureError)?.failure
+            ?? DownloadFailureClassifier.classify(error, statusCode: status)
         if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data,
            !data.isEmpty {
             try? repository.saveResumeData(

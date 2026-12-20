@@ -118,3 +118,32 @@ final class DownloadSupportTests: XCTestCase {
         )
     }
 }
+
+extension DownloadSupportTests {
+    func testDownloadValidatesResponseBeforeFilePublication() throws {
+        func validate(_ code: Int, mime: String = "video/mp4", length: Int = 100,
+                      range: String? = nil, size: Int64 = 100, expected: Int64 = 100) throws {
+            var headers = ["Content-Type": mime, "Content-Length": String(length)]
+            headers["Content-Range"] = range
+            let response = HTTPURLResponse(url: URL(string: "https://example.org/file")!,
+                                           statusCode: code, httpVersion: nil, headerFields: headers)
+            try DownloadResponseValidator.validate(response, fileSize: size, expectedSize: expected)
+        }
+        try validate(200)
+        try validate(200, mime: "application/octet-stream", expected: 0)
+        try validate(206, mime: "audio/mp4", length: 60, range: "bytes 40-99/100")
+        for code in [204, 302, 401, 403, 404, 409, 410, 416, 503] {
+            XCTAssertThrowsError(try validate(code))
+        }
+        for mime in ["application/json", "text/html"] {
+            XCTAssertThrowsError(try validate(200, mime: mime))
+        }
+        XCTAssertThrowsError(try validate(200, length: 10, size: 10))
+        XCTAssertThrowsError(try validate(200, size: 10, expected: 0))
+        XCTAssertThrowsError(try validate(200, range: "bytes 0-99/100"))
+        XCTAssertThrowsError(try validate(206))
+        for range in ["bytes 40-99/100", "bytes 0-98/100", "bytes 0-99/120", "invalid"] {
+            XCTAssertThrowsError(try validate(206, range: range))
+        }
+    }
+}

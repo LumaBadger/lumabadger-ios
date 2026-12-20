@@ -83,7 +83,7 @@ final class DownloadManagerReadinessTests: XCTestCase {
         }
         defer { StorageMockURLProtocol.handler = nil }
 
-        manager.updateClient(makeClient())
+        manager.updateClient(makeClient(), serverID: "test")
         let item = MediaItem(id: "media-1", name: "Clip.mkv", path: "/Clip.mkv", kind: .video)
         await manager.startConversion(item: item, quality: .p720)
 
@@ -112,10 +112,113 @@ final class DownloadManagerReadinessTests: XCTestCase {
         }
         defer { StorageMockURLProtocol.handler = nil }
 
-        manager.updateClient(makeClient())
+        manager.updateClient(makeClient(), serverID: "test")
         let item = MediaItem(id: "media-2", name: "Other.mkv", path: "/Other.mkv", kind: .video)
         await manager.startConversion(item: item, quality: .p720)
 
         XCTAssertEqual(signal.value, 0)
+    }
+}
+
+extension DownloadManagerReadinessTests {
+    @MainActor
+    func testSameMediaOnTwoServersAndRenamedServer() async throws {
+        let database = try AppDatabase(try DatabaseQueue())
+        let repository = OfflineMediaRepository(database: database)
+        let first = OfflineMedia.storageID(serverID: "A", mediaID: "same")
+        let second = OfflineMedia.storageID(serverID: "B", mediaID: "same")
+        XCTAssertNotEqual(first, second)
+        for id in [first, second, "same"] {
+            try repository.save(OfflineMedia(id: id, name: "movie.mp4", kind: .video, state: .paused))
+        }
+        let manager = DownloadManager(database: database)
+        manager.updateClient(makeClient(), serverID: "A")
+        XCTAssertEqual(manager.record(for: "same")?.id, first)
+        XCTAssertEqual(manager.record(for: "same")?.mediaID, "same")
+        XCTAssertFalse(manager.owns("same"))
+        manager.updateClient(makeClient(), serverID: "B")
+        XCTAssertEqual(manager.record(for: "same")?.id, second)
+        XCTAssertFalse(manager.owns(first))
+        manager.resumeJob(id: first)
+        await manager.retryConversion(id: first)
+        XCTAssertEqual(try repository.find(id: first)?.state, .paused)
+        manager.updateClient(makeClient(), serverID: "renamed")
+        XCTAssertNil(manager.record(for: "same"))
+        manager.updateClient(nil, serverID: nil)
+        XCTAssertFalse(manager.owns(second))
+        XCTAssertEqual(try repository.all().count, 3)
+    }
+
+    func testLegacyDownloadMigrationKeepsFilesWithoutReusingJobs() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v12_drop_watch_progress")
+        try queue.write { db in
+            for state in ["completed", "downloading", "converting"] {
+                try db.execute(sql: """
+                    INSERT INTO offline_media
+                        (id, name, kind, state, local_path, updated_at, job_id, resume_data)
+                    VALUES (?, 'movie.mp4', 'video', ?, 'local.mp4', 0, 'old', x'01')
+                    """, arguments: [state, state])
+            }
+        }
+        let repository = OfflineMediaRepository(database: try AppDatabase(queue))
+        let completed = try XCTUnwrap(repository.find(id: "completed"))
+        XCTAssertNil(completed.serverID)
+        XCTAssertEqual(completed.localPath, "local.mp4")
+        XCTAssertEqual(completed.state, .completed)
+        for item in try repository.all() {
+            XCTAssertNil(item.jobID)
+            XCTAssertNil(item.resumeData)
+            if item.id != "completed" {
+                XCTAssertEqual(item.state, .failed)
+                XCTAssertEqual(item.errorCode, "UNASSIGNED")
+            }
+        }
+    }
+
+    func testTransferProgressCannotReplaceExpectedMediaLength() throws {
+        let repository = OfflineMediaRepository(database: try AppDatabase(try DatabaseQueue()))
+        try repository.save(OfflineMedia(id: "clip", name: "clip.mp4", kind: .video,
+                                         state: .downloading, totalBytes: 5000))
+        try repository.updateProgress(id: "clip", downloadedBytes: 20, totalBytes: 20)
+        XCTAssertEqual(try repository.find(id: "clip")?.totalBytes, 5000)
+    }
+}
+
+private final class CompletedHTTPTask: URLSessionDownloadTask, @unchecked Sendable {
+    var simulatedResponse: HTTPURLResponse?
+    override var response: URLResponse? { simulatedResponse }
+}
+
+extension DownloadManagerReadinessTests {
+    @MainActor
+    func testHTTPErrorWithoutTransportErrorNeverPublishesOrAcknowledges() throws {
+        let database = try AppDatabase(try DatabaseQueue())
+        let repository = OfflineMediaRepository(database: database)
+        let manager = DownloadManager(database: database)
+        let location = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("{}".utf8).write(to: location)
+        defer { try? FileManager.default.removeItem(at: location) }
+        for isJob in [true, false] {
+            for (status, code) in [(401, "AUTH_REQUIRED"), (403, "ACCESS_DENIED"),
+                                   (404, "NOT_FOUND"), (410, "EXPIRED"), (416, "RANGE_INVALID"),
+                                   (503, "SERVER_ERROR")] {
+                let id = OfflineMedia.storageID(serverID: "server", mediaID: UUID().uuidString)
+                try repository.save(OfflineMedia(id: id, name: "movie.mp4", kind: .video,
+                                                state: .downloading, jobID: isJob ? "job" : nil))
+                let task = CompletedHTTPTask()
+                task.taskDescription = id
+                task.simulatedResponse = HTTPURLResponse(url: URL(string: "https://example.org/file")!,
+                                                        statusCode: status, httpVersion: nil, headerFields: nil)
+                manager.urlSession(.shared, downloadTask: task, didFinishDownloadingTo: location)
+                manager.urlSession(.shared, task: task, didCompleteWithError: nil)
+                let record = try XCTUnwrap(repository.find(id: id))
+                XCTAssertEqual(record.state, .failed)
+                XCTAssertEqual(record.errorCode, code)
+                XCTAssertFalse(record.acknowledged)
+                XCTAssertNil(record.localPath)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: location.path))
+            }
+        }
     }
 }

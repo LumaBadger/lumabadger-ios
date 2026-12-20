@@ -42,7 +42,7 @@ public struct OfflineMediaRepository: Sendable {
         try database.writer.write { db in
             guard var record = try OfflineMediaRecord.fetchOne(db, key: id) else { return }
             record.downloadedBytes = downloadedBytes
-            if totalBytes > 0 {
+            if totalBytes > 0 && record.totalBytes <= 0 {
                 record.totalBytes = totalBytes
             }
             if record.state == DownloadState.downloading.rawValue

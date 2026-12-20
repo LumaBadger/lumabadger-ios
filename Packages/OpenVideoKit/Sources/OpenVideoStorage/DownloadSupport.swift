@@ -187,3 +187,37 @@ public enum DownloadStoragePolicy {
         )
     }
 }
+
+/// A successful transport can still deliver an HTTP error document. For a
+/// resumed task URLSession hands us the assembled file, including its prefix.
+enum DownloadResponseValidator {
+    static func validate(_ response: URLResponse?, fileSize: Int64, expectedSize: Int64) throws {
+        guard let http = response as? HTTPURLResponse, [200, 206].contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let mime = http.mimeType?.lowercased() ?? ""
+        guard mime.hasPrefix("audio/") || mime.hasPrefix("video/") || mime == "application/octet-stream" else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        let sizeError = DownloadFailureError(DownloadFailure(
+            message: "The downloaded file did not match the size the server reported.",
+            code: "SIZE_MISMATCH", isRetryable: true
+        ))
+        guard fileSize > 0, expectedSize <= 0 || fileSize == expectedSize else { throw sizeError }
+        let range = http.value(forHTTPHeaderField: "Content-Range")
+        var bodySize = fileSize
+        if http.statusCode == 206 {
+            guard let range, range.hasPrefix("bytes "),
+                  let parts = range.dropFirst(6).wholeMatch(of: /([0-9]+)-([0-9]+)\/([0-9]+)/),
+                  let start = Int64(parts.1), let end = Int64(parts.2),
+                  let total = Int64(parts.3), total == fileSize,
+                  start <= end, end == total - 1 else { throw sizeError }
+            bodySize = fileSize - start
+        } else if range != nil {
+            throw sizeError
+        }
+        if let length = http.value(forHTTPHeaderField: "Content-Length"), Int64(length) != bodySize {
+            throw sizeError
+        }
+    }
+}
