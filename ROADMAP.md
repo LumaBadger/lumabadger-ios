@@ -156,29 +156,33 @@ Confirmed with the server (2026-12-15):
 
 ## 2. P0 — CI and Release Gate
 
-- [ ] Add `.github/workflows/ci.yml`.
-- [ ] Pin the macOS runner image and Xcode version.
-- [ ] Run `swift test --disable-sandbox` in `Packages/OpenVideoKit`.
-- [ ] Build for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
-- [ ] Cancel superseded runs with workflow `concurrency`.
+[Release setup](docs/release.md) covers hosted settings, versioning and signing.
+Local unsigned simulator and device builds passed with Xcode 27.3. Confirm
+the hosted Xcode 26.6 job on macos-26 before requiring the check.
+
+- [x] Add `.github/workflows/ci.yml`.
+- [x] Pin the macOS runner image and Xcode version.
+- [x] Run `swift test --disable-sandbox` in `Packages/OpenVideoKit`.
+- [x] Build for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
+- [x] Cancel superseded runs with workflow `concurrency`.
 - [ ] Verify a clean checkout passes without local state.
 - [ ] Protect the default branch, require pull requests and passing CI.
 - [ ] Protect `v*` tags from deletion or moving.
-- [ ] Document the short-lived branch convention (`feat/*`, `fix/*`, `chore/*`).
-- [ ] Require annotated SemVer tags created from the default branch.
-- [ ] Document the hotfix path: branch from the release tag, fix, tag a patch release (no `release/x.y` branch for v1.0).
-- [ ] Add a pull request template with a release-impact checklist.
+- [x] Document the short-lived branch convention (`feat/*`, `fix/*`, `chore/*`).
+- [x] Require annotated SemVer tags created from the default branch.
+- [x] Document the hotfix path: branch from the release tag, fix, tag a patch release (no `release/x.y` branch for v1.0).
+- [x] Add a pull request template with a release-impact checklist.
 
 ---
 
 ## 3. P0 — Versioning
 
-Build settings already exist (`MARKETING_VERSION` `0.9.0`, `CURRENT_PROJECT_VERSION` `1`). The remaining work is to derive both from the release tag in CI and stop committing manual bumps.
+Build settings already exist (`MARKETING_VERSION` `0.9.0`, `CURRENT_PROJECT_VERSION` `1`). Tag builds override both values. Keep local defaults unchanged.
 
-- [ ] Derive `CFBundleShortVersionString` from the tag, stripping the leading `v`.
-- [ ] Derive `CFBundleVersion` from a monotonic CI counter with a documented offset, such as `github.run_number + 1000`.
-- [ ] Document that the build counter must never reset.
-- [ ] Stop committing manual version bumps.
+- [x] Derive `CFBundleShortVersionString` from the tag, stripping the leading `v`.
+- [x] Derive `CFBundleVersion` from a monotonic CI counter with a documented offset, using `github.run_number + 1000`.
+- [x] Document that the build counter must never reset.
+- [x] Stop committing manual version bumps.
 - [ ] Verify App Store Connect accepts the generated marketing version and build number.
 
 ```bash
@@ -195,11 +199,11 @@ xcodebuild archive \
 
 ## 4. P0 — Privacy and Compliance
 
-- [ ] Add `PrivacyInfo.xcprivacy` with collected-data and required-reason API declarations.
-- [ ] Audit for required-reason APIs such as `UserDefaults`, file timestamps, and disk-space checks.
-- [ ] Set `ITSAppUsesNonExemptEncryption` to `NO` if only standard HTTPS is used.
-- [ ] Audit third-party dependencies (for example GRDB) for privacy manifests.
-- [ ] Publish a privacy policy and support page.
+- [x] Add `PrivacyInfo.xcprivacy` with collected-data and required-reason API declarations.
+- [x] Audit for required-reason APIs such as `UserDefaults`, file timestamps, and disk-space checks.
+- [x] Set `ITSAppUsesNonExemptEncryption` to `NO` if only standard HTTPS is used.
+- [x] Audit third-party dependencies (for example GRDB) for privacy manifests.
+- [ ] Publish the prepared [privacy policy](docs/privacy.md) and [support page](docs/support.md).
 - [ ] Complete App Store privacy nutrition labels.
 
 ---
@@ -244,16 +248,19 @@ xcodebuild archive \
 
 ## 7. P1 — TestFlight Release Workflow
 
+Tags currently build unsigned binaries only. Signing, uploads and promotion
+remain separate external release work. The table describes the intended distribution.
+
 | Git tag | TestFlight destination | App Store submission |
 |---|---|---|
 | `v1.0.0-beta.N` | Internal group only | No |
 | `v1.0.0-rc.N` | Internal plus external TestFlight, optional Beta App Review | No |
 | `v1.0.0` | Verify the uploaded build, then submit that same build | Yes |
 
-- [ ] Add `.github/workflows/release.yml` triggered by `v*` tags.
+- [x] Add `.github/workflows/release.yml` triggered by `v*` tags.
 - [ ] Put the release job behind the protected `production` environment.
-- [ ] Derive the TestFlight channel from the tag suffix; do not expose prerelease tags to the App Store listing.
-- [ ] Strip the SemVer prerelease suffix from `CFBundleShortVersionString`; keep a single monotonic `CFBundleVersion` counter such as `github.run_number + 1000`.
+- [x] Derive the TestFlight channel from the tag suffix; do not expose prerelease tags to the App Store listing.
+- [x] Strip the SemVer prerelease suffix from `CFBundleShortVersionString`; keep a single monotonic `CFBundleVersion` counter using `github.run_number + 1000`.
 - [ ] Import the distribution certificate and provisioning profile from secrets.
 - [ ] Archive and export with `method=app-store-connect`.
 - [ ] Upload the build to TestFlight using the App Store Connect API key.
@@ -299,7 +306,7 @@ xcodebuild archive \
 4. Add the privacy manifest and encryption declaration; publish privacy policy and support URL.
 5. Create the App Store Connect record, IAPs, signing assets, and CI secrets.
 6. Prepare the demo server, screenshots, metadata, and review notes.
-7. Add the tag release workflow and tag `v1.0.0`.
+7. Enable and verify signing and upload before tagging `v1.0.0`.
 8. Upload to TestFlight and run the §8 functional matrix.
 9. Submit the tested build to App Store review.
 10. Release with phased rollout.

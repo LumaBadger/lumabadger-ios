@@ -67,6 +67,10 @@ xcodebuild -project OpenVideo.xcodeproj -scheme OpenVideo \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
+For unsigned tag builds, version rules, hotfixes and the external signing
+checklist, see [Release setup](docs/release.md). Run
+`bash scripts/test_release_version.sh` from the repository root.
+
 ## Before You Open a Pull Request
 
 - Run the tests above; they must pass.

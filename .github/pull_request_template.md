@@ -1,0 +1,12 @@
+## Change and user impact
+
+Describe what changed, the affected devices and any migration or recovery steps.
+
+## Release checks
+
+- [ ] Swift tests and the simulator app build pass.
+- [ ] Contract audit passes. Any server changes include the required contract and compatibility updates.
+- [ ] Documented device checks, including offline and reconnect behavior where relevant.
+- [ ] Reviewed privacy, permissions, signing, StoreKit and App Review impact.
+- [ ] Updated user-facing docs and the roadmap where applicable.
+- [ ] Signed off all commits under the DCO.

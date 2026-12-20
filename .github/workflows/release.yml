@@ -1,0 +1,46 @@
+name: iOS Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  unsigned:
+    name: Validate tag and build unsigned release
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify annotated release on master
+        run: |
+          test "$(git cat-file -t "$GITHUB_REF")" = tag
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor HEAD origin/master
+      - id: identity
+        run: bash scripts/release_version.sh "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - run: ruby scripts/contract_audit.rb
+      - run: swift test --disable-sandbox --disable-automatic-resolution
+        working-directory: Packages/OpenVideoKit
+      - name: Verify unsigned device build and bundled version
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+          BUILD: ${{ steps.identity.outputs.build }}
+          CHANNEL: ${{ steps.identity.outputs.channel }}
+        run: |
+          xcodebuild build -project OpenVideo.xcodeproj -scheme OpenVideo \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" -onlyUsePackageVersionsFromResolvedFile \
+            CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD"
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/OpenVideo.app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$BUILD"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          echo "Unsigned $CHANNEL build $VERSION ($BUILD). No upload." >> "$GITHUB_STEP_SUMMARY"

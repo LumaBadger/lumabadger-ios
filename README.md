@@ -195,3 +195,7 @@ When `contracts/openapi.yaml` changes, read the changelog, re-run the gap audit,
 
 
 
+
+## Release and support
+
+[Privacy](docs/privacy.md) · [Support](docs/support.md) · [Unsigned builds and release setup](docs/release.md)
