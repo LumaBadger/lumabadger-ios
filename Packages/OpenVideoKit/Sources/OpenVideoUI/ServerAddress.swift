@@ -34,18 +34,22 @@ public enum ServerAddress {
     public static func makeURL(host: String, port: Int?, secure: Bool) -> URL? {
         var value = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
-        if !value.contains("://") {
+        let fullURL = value.contains("://")
+        if !fullURL {
             value = (secure ? "https://" : "http://") + value
         }
-        guard var components = URLComponents(string: value), components.host != nil else {
+        guard var components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil else {
             return nil
         }
-        if components.port == nil, let port, (1...65535).contains(port) {
+        if !fullURL, components.port == nil, let port, (1...65535).contains(port) {
             components.port = port
         }
         components.query = nil
         components.fragment = nil
-        components.path = ""
+        while components.percentEncodedPath.hasSuffix("/") { components.percentEncodedPath.removeLast() }
         return components.url
     }
 }

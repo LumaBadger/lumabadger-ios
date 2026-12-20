@@ -22,22 +22,24 @@ public struct ManualServerSheet: View {
                 Section {
                     TextField("Name (optional)", text: $name)
                         .textInputAutocapitalization(.words)
-                    TextField("Host or IP address", text: $host)
+                    TextField("Host, IP address or full URL", text: $host)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("Port", text: $port)
-                        .keyboardType(.numberPad)
-                    Toggle("Use HTTPS", isOn: $useHTTPS)
-                        .onChange(of: useHTTPS) { _, secure in
-                            if port == "8080" || port == "443" {
-                                port = secure ? "443" : "8080"
+                    if !host.contains("://") {
+                        TextField("Port", text: $port)
+                            .keyboardType(.numberPad)
+                        Toggle("Use HTTPS", isOn: $useHTTPS)
+                            .onChange(of: useHTTPS) { _, secure in
+                                if port == "8080" || port == "443" {
+                                    port = secure ? "443" : "8080"
+                                }
                             }
-                        }
+                    }
                 } header: {
                     Text("Server Address")
                 } footer: {
-                    Text("Examples: 192.168.1.20, jesse-mac.tailscale.net:8080, or media.example.com")
+                    Text("Enter a host and port, or paste a full address such as https://media.example.com/openvideo.")
                 }
 
                 Section {

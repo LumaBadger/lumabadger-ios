@@ -59,3 +59,31 @@ Branch from the affected release tag, reproduce the issue and add a regression
 test. Merge through a PR to `master`, then tag the tested patch commit.
 Pause a phased rollout when appropriate. Prepare a corrected build for review
 instead of reusing a published tag or build number.
+
+An App Store release cannot roll back installed copies. Verify the patch
+on affected devices and track adoption of the replacement build.
+
+## Local StoreKit testing
+
+In Xcode, edit the app scheme locally. Under Run → Options → StoreKit
+Configuration select the repository’s `OpenVideo.storekit`. Keep the file
+out of the app target. Buy a Coffee (`openvideo.tip.coffee`, US $9.99) and
+Year of Coffee (`openvideo.tip.annual`, US $99) are repeatable consumables.
+Check localized prices, successful purchases, cancellation, pending approval,
+repeat purchases and unchanged access to all features. Set the configuration
+back to None before testing the matching App Store Connect sandbox products.
+
+## Submission and review notes
+
+Verify screenshots, privacy and support URLs, both IAP records and their
+review screenshots. Confirm the tested TestFlight version and build. Choose
+the rollout plan and assign someone to monitor failures and pause any phased
+release. Fill in the following notes privately in App Store Connect after
+testing the read-only public-domain library from outside the LAN. Confirm
+PIN validity for review and include a contact for replacement access.
+
+> OpenVideo connects to a user-hosted media server. No in-app account is
+> created. Add a server manually using [HTTPS demo URL] and pair with [PIN].
+> Browse the sample library, play video and audio, open an image and download
+> a clip for offline playback. Both tips are optional one-time purchases.
+> Every feature works without payment. Contact [review support] for access.

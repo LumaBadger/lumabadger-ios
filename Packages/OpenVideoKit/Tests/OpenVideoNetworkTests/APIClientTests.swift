@@ -46,6 +46,7 @@ final class ClientFlag: @unchecked Sendable {
 
 final class APIClientTests: XCTestCase {
     private func makeClient(
+        baseURL: URL = URL(string: "http://127.0.0.1:8080")!,
         token: String? = "secret-token",
         onUnauthorized: (@Sendable () -> Void)? = nil
     ) -> OpenVideoAPIClient {
@@ -54,7 +55,7 @@ final class APIClientTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         return OpenVideoAPIClient(
             configuration: APIConfiguration(
-                baseURL: URL(string: "http://127.0.0.1:8080")!,
+                baseURL: baseURL,
                 token: token
             ),
             session: session,
@@ -1272,6 +1273,90 @@ final class APIClientTests: XCTestCase {
             XCTAssertGreaterThan(error.retryAfter ?? -1, 0)
         } catch {
             XCTFail("Unexpected error: \(error)")
+        }
+    }
+}
+
+extension APIClientTests {
+    func testProxyPrefixAppliesToPlaybackAndDownloads() async throws {
+        let prefix = "https://media.example.org/library/openvideo"
+        let client = makeClient(baseURL: URL(string: prefix + "/")!)
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.absoluteString, prefix + "/api/v1/playback/session")
+            return self.response(for: request, status: 201, json: #"""
+            {"mode":"hls","session_id":"s","playlist_url":"/api/v1/playback/s/master.m3u8",
+             "video_encoder":"copy","remux":true,"audio_only":false,"start_seconds":0,
+             "duration_seconds":120,"resume_position_seconds":0,
+             "subtitle_tracks":[{"id":"sidecar:0","kind":"sidecar","language":null,
+             "label":"English","codec":"srt","url":"/api/v1/subtitles/m/sidecar/0.vtt"}]}
+            """#)
+        }
+        let session = try await client.createPlaybackSession(mediaID: "m")
+        XCTAssertEqual(session.url.absoluteString, prefix + "/api/v1/playback/s/master.m3u8")
+        XCTAssertEqual(session.subtitles.first?.url.absoluteString, prefix + "/api/v1/subtitles/m/sidecar/0.vtt")
+        XCTAssertEqual(try client.downloadRequest(mediaID: "m").url?.absoluteString, prefix + "/api/v1/media/m/download")
+        XCTAssertEqual(try client.downloadJobFileRequest(id: "j").url?.absoluteString, prefix + "/api/v1/downloads/j/file")
+        let noSlash = makeClient(baseURL: URL(string: prefix)!)
+        XCTAssertEqual(noSlash.absoluteURL(from: URL(string: "/api/v1/media/m/stream")!).absoluteString,
+                       prefix + "/api/v1/media/m/stream")
+    }
+
+    func testHistoryIncludesOlderPagesAndFindsResumePosition() async throws {
+        MockURLProtocol.handler = { request in
+            let offset = request.url?.query == "offset=200" ? 200 : 0
+            let count = offset == 0 ? 200 : 1
+            let items = (offset..<(offset + count)).map { index in
+                """
+                {"media_id":"m\(index)","name":null,"kind":"video","available":true,
+                "position_seconds":42,"duration_seconds":1800,"updated_at":"2026-11-20T10:00:00Z"}
+                """
+            }
+            return self.response(for: request, json: """
+            {"items":[\(items.joined(separator: ","))],"total":201,"offset":\(offset),
+            "limit":200,"has_more":\(offset == 0)}
+            """)
+        }
+        let entries = try await makeClient().watchHistory()
+        XCTAssertEqual(entries.count, 201)
+        let entry = try await makeClient().historyEntry(mediaID: "m200")
+        XCTAssertEqual(entry?.positionSeconds, 42)
+    }
+
+    func testHistoryRejectsNonAdvancingPage() async throws {
+        MockURLProtocol.handler = { request in
+            self.response(for: request, json: #"{"items":[],"total":10,"offset":0,"limit":200,"has_more":true}"#)
+        }
+        do {
+            _ = try await makeClient().watchHistory()
+            XCTFail("An empty non-final page cannot advance")
+        } catch APIError.invalidResponse {}
+    }
+}
+
+extension APIClientTests {
+    func testCheckedOriginalRequiresCompatibleContainerAndEveryTrack() {
+        let video = MediaStreamInfo(index: 0, codecType: "video", codecName: "h264")
+        let audio = MediaStreamInfo(index: 1, codecType: "audio", codecName: "aac")
+        let dts = MediaStreamInfo(index: 2, codecType: "audio", codecName: "dts")
+        let cover = MediaStreamInfo(index: 3, codecType: "video", codecName: "mjpeg", attachedPic: true)
+        let unknown = MediaStreamInfo(index: 4, codecType: "audio")
+        let native = MediaDetails(formatName: "mov,mp4,m4a", streams: [video, audio, cover])
+        let mixed = MediaDetails(formatName: "mp4", streams: [video, audio, dts])
+        let incomplete = MediaDetails(formatName: "mp4", streams: [video, unknown])
+        let mkv = MediaDetails(formatName: "matroska", streams: [video, audio])
+        let pcm = MediaDetails(formatName: "wav", streams: [
+            MediaStreamInfo(index: 0, codecType: "audio", codecName: "pcm_s16le")
+        ])
+        typealias Choice = OriginalDownloadDecision
+        XCTAssertEqual(Choice.resolve(details: native, kind: .video, canConvert: true), .direct)
+        XCTAssertEqual(Choice.resolve(details: pcm, kind: .audio, canConvert: false), .direct)
+        for details in [mixed, mkv] {
+            XCTAssertEqual(Choice.resolve(details: details, kind: .video, canConvert: true), .convert)
+            XCTAssertEqual(Choice.resolve(details: details, kind: .video, canConvert: false), .unavailable)
+        }
+        for details in [incomplete, nil] {
+            XCTAssertEqual(Choice.resolve(details: details, kind: .video, canConvert: true), .convert)
+            XCTAssertEqual(Choice.resolve(details: details, kind: .video, canConvert: false), .confirmUnverified)
         }
     }
 }

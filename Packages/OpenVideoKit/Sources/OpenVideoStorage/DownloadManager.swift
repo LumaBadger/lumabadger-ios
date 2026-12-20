@@ -102,7 +102,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                 continue
             }
             guard item.state.isActive, !ids.contains(item.id) else { continue }
-            if item.jobID != nil && item.serverStatus != DownloadJobStatus.ready.rawValue {
+            if item.jobID != nil && item.state != .downloading {
                 continue
             }
             try? repository.updateState(id: item.id, state: .paused)
@@ -192,6 +192,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
             if let jobID = existing.jobID,
                existing.serverStatus == DownloadJobStatus.ready.rawValue,
                existing.errorCode != "EXPIRED",
+               existing.errorCode != "NOT_FOUND",
                existing.errorCode != "FILE_MISSING" {
                 do {
                     try startArtifactDownload(id: id, jobID: jobID, resumeData: existing.resumeData)
@@ -263,6 +264,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
 
         if record.serverStatus == DownloadJobStatus.ready.rawValue,
            record.errorCode != "EXPIRED",
+           record.errorCode != "NOT_FOUND",
            record.errorCode != "FILE_MISSING",
            let jobID = record.jobID {
             do {
@@ -293,7 +295,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     public func resumeJob(id: String) {
         guard owns(id) else { return }
         guard let record = try? repository.find(id: id) else { return }
-        if record.state == .failed {
+        if record.state == .failed || record.jobID == nil {
             Task { await retryConversion(id: id) }
             return
         }
@@ -322,6 +324,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         guard client != nil else { return }
         refresh()
         let active = await currentTaskIDs()
+        refresh()
 
         for item in items where owns(item.id) && item.jobID != nil {
             switch item.state {
@@ -332,12 +335,8 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                     try? startArtifactDownload(id: item.id, jobID: jobID)
                 }
             case .paused:
-                if item.serverStatus == DownloadJobStatus.ready.rawValue,
-                   item.errorCode != "EXPIRED",
-                   item.resumeData == nil,
-                   let jobID = item.jobID {
-                    try? startArtifactDownload(id: item.id, jobID: jobID)
-                }
+                // An explicit pause must survive reconnects and foregrounding.
+                break
             case .completed:
                 if !item.acknowledged {
                     await acknowledgeIfNeeded(id: item.id)
@@ -464,7 +463,7 @@ public final class DownloadManager: NSObject, URLSessionDownloadDelegate {
                 if error.isConversionReadinessLost {
                     onConversionReadinessLost?()
                 }
-                if error.status == 404 || error.isExpired || error.isUnsupportedMedia
+                if [401, 403, 404].contains(error.status) || error.isExpired || error.isUnsupportedMedia
                     || error.isUnprocessableMedia || error.isQueueFull
                     || error.isConversionUnavailable {
                     try? repository.markFailed(

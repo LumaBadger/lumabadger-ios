@@ -33,7 +33,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 - [ ] Name the demo server owner/hostname and confirm the sample media and PIN rotation process.
 - [ ] Confirm who creates the App Store Connect products. The Account Holder must accept the Paid Apps agreement; an Admin or App Manager can create the IAPs.
-- [ ] Validate that App Review accepts a voluntary auto-renewable subscription that unlocks no functionality. If rejected, fall back to a one-time coffee consumable without changing the $99 annual product.
+- [x] Use two voluntary consumables without recurring billing or feature gating.
 
 ---
 
@@ -59,7 +59,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
       delegate before moving a file. Check full versus resumed responses,
       range consistency, content and expected final size when known.
       Preserve any valid prior copy until replacement succeeds.
-- [x] 225 Swift tests passed, including ownership, migration, byte ranges,
+- [x] 231 Swift tests passed, including ownership, migration, byte ranges,
       truncation and delegate HTTP errors. The simulator package compiled.
 - [ ] Exercise original and converted transfers with 200, valid 206, invalid
       ranges, 401, 403, 404, 410, 416, 503, truncated data and insufficient
@@ -69,27 +69,15 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ### P1 — Complete before public v1.0
 
-- [ ] Use probed container and codec compatibility when selecting offline
-      playback. Test an MP4 with unsupported audio or video. Offer conversion
-      when available and explain unavailable conversion without promising
-      that an unverified original will play.
-- [ ] Correct both clear-history messages to say that only this device's
-      progress on the connected server is removed. Preserve pagination metadata
-      and load the necessary history pages. Check badges and resume after
-      201+ items and verify clearing on one device leaves another unchanged.
-- [ ] Apply the existing resume policy to local playback when connected to
-      the owning server. Explain disconnected resume and unsynced progress
-      limitations. Keep shared state server-owned.
-- [ ] Reconcile pending jobs after suspension, termination and reconnect.
-      Distinguish server conversion, waiting for transfer and downloading.
-      Test expiry, restart, lost readiness and Wi-Fi-only behavior across
-      network changes. Show a recovery action when reopening is required.
-- [ ] Confirm the server enforces explicit HLS quality even for copyable
-      video. Verify 4K → 480p and 1080p → 720p with measured server output.
-      Describe Original and explicit ceilings accurately in Settings.
-- [ ] Agree on reverse proxy support with the server. Prefer a dedicated
-      HTTPS host for v1.0. Reject unsupported prefixes visibly or preserve
-      them throughout manual entry, discovery, playback and downloads.
+- [x] Check container and codecs, prefer conversion when uncertain and require
+      confirmation for unverified originals without conversion.
+- [x] Page history, clarify device scope and resume downloads with their owner.
+- [x] Reconcile transfers on reconnect and foreground, preserving paused jobs.
+- [x] Verify 4K to 480p and 1080p to 720p server output and clarify quality settings.
+- [x] Preserve advertised prefixes in manual entry and media requests.
+- [ ] On devices verify badges beyond 200 entries, isolated clearing, resume,
+      Wi-Fi changes, suspension, termination, server restart and job expiry.
+      Test pairing through HLS, subtitles and downloads under a real proxy prefix.
 
 ### Contract baseline
 
@@ -222,10 +210,10 @@ xcodebuild archive \
 
 ### Products and metadata
 
-- [ ] Create subscription group “OpenVideo Support” and the auto-renewable monthly product `openvideo.tip.coffee` at $9.99 with no trial or introductory offer.
+- [ ] Create the Buy a Coffee consumable `openvideo.tip.coffee` at $9.99.
 - [ ] Create the one-time consumable `openvideo.tip.annual` at $99. It must not auto-renew and must never unlock functionality.
-- [ ] Add IAP display names, descriptions, localized renewal terms, and review screenshots. The coffee screen must state that it renews monthly until canceled and can be managed in App Store settings; the annual product must state that it is a one-time contribution.
-- [ ] Update `TipStore` copy and comments to match the subscription/consumable split, and add a StoreKit configuration for local sandbox testing.
+- [ ] Add localized one-time tip descriptions and review screenshots.
+- [x] Restrict TipStore to consumables and provide `OpenVideo.storekit`.
 - [ ] Confirm the products are created by the intended App Store Connect owner before uploading the first build.
 - [ ] Prepare required iPhone and iPad screenshots.
 - [ ] Write the description, keywords, category, age rating, copyright, support URL, and privacy policy URL.
@@ -239,10 +227,10 @@ xcodebuild archive \
 - [ ] Stand up a public HTTPS demo server with a read-only, public-domain sample library (MP4/HLS, image, audio). Put the manual URL and pairing PIN in the App Review notes; do not rely on Bonjour for review.
 - [ ] Keep the demo stable through review: owned hostname and certificate, seeded media, rate limiting, no destructive endpoints, and a documented PIN rotation after review.
 - [ ] Verify the review path end to end: enter URL manually, pair, browse, direct play, HLS, image, and direct download. Exercise conversion only if `download_jobs` is enabled.
-- [ ] Write review notes explaining that the app is a client for a user-hosted server and that no account is created in-app.
+- [x] Write review notes explaining that the app is a client for a user-hosted server and that no account is created in-app.
 - [ ] Record a short walkthrough video as a review fallback.
-- [ ] Create a release checklist covering signing, version, privacy, screenshots, IAP, review notes, TestFlight, and phased release.
-- [ ] Create a hotfix and rollback playbook, including the documented no-rollback reality of App Store releases.
+- [x] Create a release checklist covering signing, version, privacy, screenshots, IAP, review notes, TestFlight, and phased release.
+- [x] Create a hotfix and rollback playbook, including the documented no-rollback reality of App Store releases.
 
 ---
 
@@ -287,7 +275,7 @@ remain separate external release work. The table describes the intended distribu
   - [ ] AirPlay, Picture-in-Picture, full-screen rotation and dismissal.
   - [ ] Image browsing, zoom, paging, save-to-Photos permission.
   - [ ] Direct download, converted download, pause/resume, Wi-Fi-only, expired-job retry, offline playback.
-  - [ ] StoreKit sandbox: $9.99 monthly subscription purchase, renewal disclosure, manage/cancel path, and $99 one-time tip; no feature gating.
+  - [ ] Test both one-time tips in the sandbox, including cancellation and repeat purchases.
   - [ ] Capability matrix: `capability_version` 4 with and without `download_jobs`, version 3 core-only, and missing/`< 3` shows the update screen.
   - [ ] Unsupported-server path: pair and connect against a server reporting `capability_version` 2, or omitting it; the update screen appears, no playback or download calls are made, and "Try Again" recovers after the server is updated.
   - [ ] Endpoint API identity check: matching `server_id`, mismatched `server_id`, 404 fallback, and malformed endpoint entries.
@@ -300,7 +288,7 @@ remain separate external release work. The table describes the intended distribu
 
 ## 9. First Release Sequence
 
-1. Resolve the remaining §0 inputs: demo server owner/credentials, App Store Connect product creator, and subscription-review acceptance.
+1. Resolve the remaining §0 inputs: demo server owner/credentials and App Store Connect product creator.
 2. Close the §1 server-compatibility gaps and land the regression tests.
 3. Add CI, make it required, and verify a clean checkout.
 4. Add the privacy manifest and encryption declaration; publish privacy policy and support URL.

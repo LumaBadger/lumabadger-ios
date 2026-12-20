@@ -95,3 +95,12 @@ Unsupported server: when a server reports a missing or below-floor `capability_v
 | `ServerEndpoints` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:177` |
 | `ServerInfo` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoNetwork/ServerDTOs.swift:56` |
 | `SourceSummary` | IMPLEMENTED | `Packages/OpenVideoKit/Sources/OpenVideoCore/MediaSource.swift:4` |
+
+## Client behavior under v11.5.0
+
+The client preserves proxy base paths and follows history pagination for
+badges and connected resume. Downloaded playback only uses history from
+the owning server. Offline progress is not synchronized. Original video
+selection checks container and codecs and requests conversion when support
+is uncertain. With no conversion capability, unverified originals require
+confirmation. These changes use existing operations and capability flags.

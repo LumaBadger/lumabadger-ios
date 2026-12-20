@@ -53,7 +53,7 @@ public struct TipJarView: View {
                         Text("Support OpenVideo")
                             .font(.title2.weight(.bold))
 
-                        Text("OpenVideo is free and open source. Every feature stays free; a tip is simply a way to say thanks.")
+                        Text("OpenVideo is free and open source. Every feature stays free. A tip is a way to say thanks.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -83,7 +83,7 @@ public struct TipJarView: View {
                         tipCard(tip)
                     }
 
-                    Text("Tips are consumable purchases and do not unlock or change any features.")
+                    Text("Both tips are one-time purchases. Neither renews or unlocks features.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

@@ -153,7 +153,7 @@ public struct OfflineMedia: Identifiable, Codable, Hashable, Sendable {
         case .video:
             return ["mp4", "m4v", "mov"].contains(playbackExtension)
         case .audio:
-            return ["m4a", "mp3", "wav", "aif", "aiff", "caf", "alac"].contains(playbackExtension)
+            return ["m4a", "mp3", "wav", "aif", "aiff", "caf", "aac", "adts", "alac"].contains(playbackExtension)
         default:
             return false
         }

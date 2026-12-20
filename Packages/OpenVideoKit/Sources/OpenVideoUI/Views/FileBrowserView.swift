@@ -10,6 +10,8 @@ public struct FileBrowserView: View {
     @State private var playingItem: MediaItem?
     @State private var viewingImage: MediaItem?
     @State private var downloadError: String?
+    @State private var checkingDownloads: Set<String> = []
+    @State private var unverifiedOriginal: (item: MediaItem, owner: String)?
     @AppStorage("streamingQuality") private var qualityRawValue = StreamingQuality.original.rawValue
     @AppStorage(DownloadQuality.conversionQualityDefaultsKey) private var conversionQualityRawValue = DownloadQuality.original.rawValue
 
@@ -230,6 +232,22 @@ public struct FileBrowserView: View {
                 .id(item.id)
         }
         .alert(
+            "Download an unverified original?",
+            isPresented: Binding(
+                get: { unverifiedOriginal != nil },
+                set: { if !$0 { unverifiedOriginal = nil } }
+            ),
+            presenting: unverifiedOriginal
+        ) { pending in
+            Button("Download Original") {
+                guard app.downloads?.serverID == pending.owner else { return }
+                startDownload(pending.item)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text("The server couldn’t verify the codecs or convert this file. \(pending.item.name) may not play offline.")
+        }
+        .alert(
             "Download Unavailable",
             isPresented: Binding(
                 get: { downloadError != nil },
@@ -245,6 +263,7 @@ public struct FileBrowserView: View {
     @ViewBuilder
     private func downloadAction(for item: MediaItem) -> some View {
         let record = app.downloads?.record(for: item.id)
+        let checking = checkingDownloads.contains(item.id)
         let downloaded = record?.state == .completed
         let converting = record?.state.isConverting == true
         let downloading = record?.state == .downloading
@@ -265,17 +284,17 @@ public struct FileBrowserView: View {
             if downloaded || downloading { return }
             if converting {
                 downloadError = "\(item.name) is already being converted."
-            } else if canConvert {
+            } else if canConvert || record?.jobID != nil {
                 startConversion(item, quality: plan.quality)
             } else if supported {
-                startDownload(item)
+                checkOriginal(item)
             } else {
                 downloadError = "\(item.name) cannot be played offline right now. "
                     + "The server cannot convert it for offline playback, either because conversion is temporarily unavailable or because this file is not supported."
             }
         } label: {
             Label(
-                downloaded
+                checking ? "Checking…" : downloaded
                     ? "Downloaded"
                     : converting
                         ? "Converting…"
@@ -308,7 +327,7 @@ public struct FileBrowserView: View {
             )
         }
         .tint(downloaded ? .green : (supported || canConvert ? .blue : .orange))
-        .disabled(downloaded || converting || downloading)
+        .disabled(checking || downloaded || converting || downloading)
     }
 
     private var conversionQuality: DownloadQuality {
@@ -332,6 +351,39 @@ public struct FileBrowserView: View {
             if let message = manager.lastError {
                 downloadError = message
                 manager.lastError = nil
+            }
+        }
+    }
+
+    private func checkOriginal(_ item: MediaItem) {
+        guard let owner = app.downloads?.serverID, app.client?.configuration == client.configuration else {
+            downloadError = "Reconnect to your server before downloading."
+            return
+        }
+        guard checkingDownloads.insert(item.id).inserted else { return }
+        Task {
+            defer { checkingDownloads.remove(item.id) }
+            let details: MediaDetails?
+            do {
+                details = try await client.mediaDetails(mediaID: item.id)
+            } catch let error as APIError where error.isUnauthorized || error.isForbidden || error.isNotFound {
+                downloadError = error.localizedDescription
+                return
+            } catch {
+                details = nil
+            }
+            guard app.downloads?.serverID == owner, !Task.isCancelled else { return }
+            switch OriginalDownloadDecision.resolve(
+                details: details, kind: item.kind, canConvert: app.supportsDownloadJobs
+            ) {
+            case .direct:
+                startDownload(item)
+            case .convert:
+                startConversion(item, quality: .original)
+            case .confirmUnverified:
+                unverifiedOriginal = (item, owner)
+            case .unavailable:
+                downloadError = "This file needs conversion for offline playback. Conversion is currently unavailable on this server."
             }
         }
     }

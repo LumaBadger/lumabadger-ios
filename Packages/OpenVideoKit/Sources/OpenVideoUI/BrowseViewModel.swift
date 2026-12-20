@@ -98,7 +98,7 @@ public final class BrowseViewModel {
     /// played indicators stay current while the browser is open.
     public func refreshHistory() async {
         do {
-            let entries = try await client.history()
+            let entries = try await client.watchHistory()
             historyEntries = entries.reduce(into: [:]) { result, entry in
                 result[entry.mediaID] = entry
             }

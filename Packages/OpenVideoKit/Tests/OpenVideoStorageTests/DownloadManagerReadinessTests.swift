@@ -222,3 +222,18 @@ extension DownloadManagerReadinessTests {
         }
     }
 }
+
+extension DownloadManagerReadinessTests {
+    @MainActor
+    func testReconnectPreservesPausedReadyArtifact() async throws {
+        let database = try AppDatabase(try DatabaseQueue())
+        let repository = OfflineMediaRepository(database: database)
+        let id = OfflineMedia.storageID(serverID: "server", mediaID: "item")
+        try repository.save(OfflineMedia(id: id, name: "clip.mkv", kind: .video, state: .paused,
+                                         jobID: "job", serverStatus: "ready"))
+        let manager = DownloadManager(database: database)
+        manager.updateClient(makeClient(), serverID: "server")
+        await manager.resumePendingJobs()
+        XCTAssertEqual(try repository.find(id: id)?.state, .paused)
+    }
+}

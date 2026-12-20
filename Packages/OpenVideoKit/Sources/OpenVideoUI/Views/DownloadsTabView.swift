@@ -7,6 +7,7 @@ import OpenVideoStorage
 @MainActor
 public struct DownloadsTabView: View {
     @Environment(AppEnvironment.self) private var app
+    @Environment(\.scenePhase) private var phase
     @State private var playingItem: OfflineMedia?
     @State private var pendingDelete: OfflineMedia?
 
@@ -53,6 +54,9 @@ public struct DownloadsTabView: View {
                     List {
                         Section {
                             storageSummary
+                            Text("Resume and watch progress require a connection to the original server. Offline viewing won’t sync later.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         } footer: {
                             Text(
                                 app.supportsDownloadQualityRenditions
@@ -80,11 +84,14 @@ public struct DownloadsTabView: View {
                 }
             }
             .navigationTitle("Downloads")
-            .task {
+            .task(id: phase) {
+                guard phase == .active else { return }
                 manager?.refresh()
+                await manager?.resumePendingJobs()
             }
             .refreshable {
                 manager?.refresh()
+                await manager?.resumePendingJobs()
             }
         }
         .alert(
@@ -223,6 +230,10 @@ public struct DownloadsTabView: View {
     }
 
     private func statusText(for item: OfflineMedia) -> String {
+        if item.serverID != nil && item.state != .completed && item.state != .downloading
+            && manager?.owns(item.id) != true {
+            return "Reconnect to the original server"
+        }
         switch item.state {
         case .queued:
             return "Waiting for server…"
@@ -284,7 +295,7 @@ public struct DownloadsTabView: View {
                     .font(.title2)
             }
             .buttonStyle(.borderless)
-            .disabled(manager?.owns(item.id) != true || (!item.isServerJob && !item.supportsOfflinePlayback))
+            .disabled(manager?.owns(item.id) != true || (!item.isServerJob && item.requestedQuality == nil && !item.supportsOfflinePlayback))
             .accessibilityLabel(
                 item.isServerJob
                     ? "Resume conversion"
@@ -294,7 +305,7 @@ public struct DownloadsTabView: View {
     }
 
     private func resume(_ item: OfflineMedia) {
-        if item.isServerJob {
+        if item.isServerJob || item.requestedQuality != nil {
             manager?.resumeJob(id: item.id)
             return
         }

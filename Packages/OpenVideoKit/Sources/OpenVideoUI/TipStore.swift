@@ -18,7 +18,7 @@ public enum TipProduct: String, CaseIterable, Identifiable, Sendable {
     public var subtitle: String {
         switch self {
         case .coffee: return "A one-time thank-you for OpenVideo"
-        case .annual: return "Generous annual support for development"
+        case .annual: return "A larger one-time thank-you. Does not renew."
         }
     }
 
@@ -55,7 +55,7 @@ public final class TipStore {
         state = .loading
         do {
             let fetched = try await Product.products(for: TipProduct.allCases.map(\.rawValue))
-            products = fetched.sorted { lhs, rhs in
+            products = fetched.filter { $0.type == .consumable }.sorted { lhs, rhs in
                 let lhsIndex = TipProduct(rawValue: lhs.id).flatMap(TipProduct.allCases.firstIndex) ?? .max
                 let rhsIndex = TipProduct(rawValue: rhs.id).flatMap(TipProduct.allCases.firstIndex) ?? .max
                 return lhsIndex < rhsIndex
@@ -72,6 +72,10 @@ public final class TipStore {
 
     public func purchase(_ product: Product) async {
         guard purchasingID == nil else { return }
+        guard product.type == .consumable, TipProduct(rawValue: product.id) != nil else {
+            errorMessage = "Only one-time tips are available."
+            return
+        }
         purchasingID = product.id
         defer { purchasingID = nil }
 

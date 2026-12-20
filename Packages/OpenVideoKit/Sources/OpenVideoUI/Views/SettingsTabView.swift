@@ -35,7 +35,7 @@ public struct SettingsTabView: View {
             switch self {
             case .clearCache: "Clear Cached Data?"
             case .clearHistory: "Clear Watch History?"
-            case .quality: "Use HLS Transcoding?"
+            case .quality: "Use HLS Streaming?"
             case .historyError: "Could Not Clear History"
             }
         }
@@ -45,9 +45,9 @@ public struct SettingsTabView: View {
             case .clearCache:
                 "Cached thumbnails and network responses will be removed. Downloads, saved servers, and watch history are kept."
             case .clearHistory:
-                "Watch progress for every item will be removed from the server. All paired devices share this history."
+                "This will clear watch progress for this device on the connected server. Other paired devices are unaffected."
             case .quality:
-                "Choosing any option other than Original will cause all playback sessions to use HLS transcoding instead of direct stream."
+                "An explicit quality uses HLS and limits video height. The server can copy compatible streams that fit the limit. Smaller videos keep their resolution."
             case .historyError(let message):
                 message
             }
@@ -205,7 +205,7 @@ public struct SettingsTabView: View {
                     if historyCleared {
                         Text("Watch history cleared on the server.")
                     } else {
-                        Text("Removes watch progress for every item from the server. All paired devices share this history.")
+                        Text("Clears only this device’s watch progress on the connected server.")
                     }
                 }
 

@@ -374,6 +374,31 @@ public struct OpenVideoAPIClient: Sendable {
     }
 
     public func history(limit: Int? = nil, offset: Int? = nil) async throws -> [HistoryEntry] {
+        try await historyPage(limit: limit, offset: offset).items
+    }
+
+    /// Use the server's actual page size and stop early for a single resume lookup.
+    public func watchHistory(until mediaID: String? = nil) async throws -> [HistoryEntry] {
+        var entries: [HistoryEntry] = []
+        var offset = 0
+        repeat {
+            try Task.checkCancellation()
+            let page = try await historyPage(limit: nil, offset: offset)
+            guard page.offset == offset else { throw APIError.invalidResponse }
+            entries += page.items
+            if let mediaID, page.items.contains(where: { $0.mediaID == mediaID }) { break }
+            guard page.hasMore else { break }
+            guard !page.items.isEmpty else { throw APIError.invalidResponse }
+            offset += page.items.count
+        } while true
+        return entries
+    }
+
+    public func historyEntry(mediaID: String) async throws -> HistoryEntry? {
+        try await watchHistory(until: mediaID).first { $0.mediaID == mediaID }
+    }
+
+    private func historyPage(limit: Int?, offset: Int?) async throws -> HistoryListing {
         var query: [URLQueryItem] = []
         if let limit {
             query.append(URLQueryItem(name: "limit", value: String(limit)))
@@ -385,7 +410,7 @@ public struct OpenVideoAPIClient: Sendable {
             try request("GET", path: "api/v1/history", query: query),
             as: HistoryListing.self
         )
-        return response.items
+        return response
     }
 
     public func deleteHistoryEntry(mediaID: String) async throws {
@@ -580,21 +605,24 @@ public struct OpenVideoAPIClient: Sendable {
         return decoder
     }
 
-    private func absoluteURL(from url: URL) -> URL {
+    /// Server paths begin at the API root, which can sit below a proxy prefix.
+    public func absoluteURL(from url: URL) -> URL {
         guard url.scheme == nil else { return url }
-        return URL(string: url.relativeString, relativeTo: configuration.baseURL)?.absoluteURL ?? url
+        let relative = String(url.relativeString.drop(while: { $0 == "/" }))
+        let root = configuration.baseURL.appendingPathComponent("", isDirectory: true)
+        return URL(string: relative, relativeTo: root)?.absoluteURL ?? url
     }
 
     private func url(path: String, query: [URLQueryItem]) throws -> URL {
         guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
             throw APIError.invalidBaseURL
         }
-        var basePath = components.path
+        var basePath = components.percentEncodedPath
         if basePath.hasSuffix("/") {
             basePath.removeLast()
         }
         let suffix = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        components.path = basePath + "/" + suffix
+        components.percentEncodedPath = basePath + "/" + suffix
         components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw APIError.invalidBaseURL }
         return url
@@ -656,5 +684,39 @@ public struct OpenVideoAPIClient: Sendable {
             )
         }
         return (data, http)
+    }
+}
+
+/// Final check for originals whose extension passed the browser's initial filter.
+public enum OriginalDownloadDecision: Equatable, Sendable {
+    case direct, convert, confirmUnverified, unavailable
+
+    public static func resolve(
+        details: MediaDetails?, kind: MediaItem.Kind, canConvert: Bool
+    ) -> Self {
+        let unknown: Self = canConvert ? .convert : .confirmUnverified
+        let unsupported: Self = canConvert ? .convert : .unavailable
+        guard let details, let format = details.formatName, !format.isEmpty else { return unknown }
+        let capabilities = ClientPlaybackCapabilities.appleNative
+        let formats = format.lowercased().split(separator: ",").map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        guard formats.contains(where: capabilities.containers.contains) else { return unsupported }
+        let tracks = details.streams.filter { $0.isAudio || ($0.isVideo && !$0.attachedPic) }
+        guard tracks.contains(where: { kind == .video ? $0.isVideo : $0.isAudio }) else { return unknown }
+        var incomplete = false
+        for track in tracks {
+            guard let codec = track.codecName?.lowercased(), !codec.isEmpty else {
+                incomplete = true
+                continue
+            }
+            if track.isVideo {
+                guard capabilities.videoCodecs.contains(codec) else { return unsupported }
+            } else {
+                let name = codec.hasPrefix("pcm_") ? "pcm" : codec
+                guard capabilities.audioCodecs.contains(name) else { return unsupported }
+            }
+        }
+        return incomplete ? unknown : .direct
     }
 }

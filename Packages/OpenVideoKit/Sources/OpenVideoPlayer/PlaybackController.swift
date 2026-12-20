@@ -303,6 +303,10 @@ public final class PlaybackController {
                     duration = seconds
                 }
             }
+            if let client, let entry = try? await client.historyEntry(mediaID: mediaID) {
+                applyResume(position: entry.positionSeconds,
+                            duration: duration > 0 ? duration : entry.durationSeconds)
+            }
             if case .failed = status { return }
             status = .ready
             return
@@ -338,9 +342,15 @@ public final class PlaybackController {
         }
     }
 
+    private func applyResume(position: Double, duration: Double?) {
+        if case let .resume(at) = ResumePolicy.decision(position: position, duration: duration) {
+            suggestedStart = at
+            currentTime = at
+        }
+    }
+
     private func loadRemoteSession(using client: OpenVideoAPIClient, allowStaleRetry: Bool) async throws {
         async let detailsValue: MediaDetails? = try? await client.mediaDetails(mediaID: mediaID)
-        async let historyValue: [HistoryEntry]? = try? await client.history()
 
         let session: PlaybackSession
         var rateLimitAttempts = 0
@@ -397,22 +407,8 @@ public final class PlaybackController {
             }
         }
 
-        var resume = session.resumePositionSeconds
-        if resume == 0,
-           let history = await historyValue,
-           let entry = history.first(where: { $0.mediaID == mediaID }) {
-            resume = entry.positionSeconds
-        }
-        if resume > 0 {
-            let decision = ResumePolicy.decision(
-                position: resume,
-                duration: session.durationSeconds ?? details?.durationSeconds
-            )
-            if case let .resume(at) = decision {
-                suggestedStart = at
-                currentTime = at
-            }
-        }
+        applyResume(position: session.resumePositionSeconds,
+                    duration: session.durationSeconds ?? details?.durationSeconds)
 
         let asset = makeAsset(for: session.url)
         let item = AVPlayerItem(asset: asset)
@@ -1327,7 +1323,7 @@ public final class PlaybackController {
 
     private func resolvedURL(_ url: URL) -> URL {
         guard url.scheme == nil, let client else { return url }
-        return URL(string: url.relativeString, relativeTo: client.baseURL)?.absoluteURL ?? url
+        return client.absoluteURL(from: url)
     }
 
     private func makeAsset(for url: URL) -> AVURLAsset {

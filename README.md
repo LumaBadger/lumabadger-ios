@@ -91,6 +91,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
   - Watched < 30 seconds: Do not trigger resume prompt; start from beginning.
   - Watched 30s to 90%: Display resume prompt with saved timestamp.
   - Watched > 90%: Mark as completed.
+- **Proxy connections:** Enter the complete advertised base URL, including any port and prefix, such as `https://media.example.com/openvideo`.
 - **Heartbeat:** Sends a progress update ping (`PUT /api/v1/history/{media_id}`) every 15 seconds, when paused, and upon view dismissal. Updates are serialized so an older request cannot overwrite a newer pause position.
 - **Playback Resilience:** Fatal player-item errors, playback-stall notifications, and sustained `waitingToPlayAtSpecifiedRate` periods surface a Retry action that recreates the item at the current position. Before declaring a stall, the player checks session status: server failures surface directly, and ongoing production extends the watchdog at most twice. End of playback is detected from AVPlayerItem notifications and offers Play Again instead of dismissing the screen. Playback activates the shared audio session (video and audio) and deactivates it when the player closes.
 - **HLS Resume Preparation:** When the resume target is already inside AVFoundation's advertised seekable range, the player seeks immediately. Otherwise it detaches the item and polls `GET /api/v1/playback/{session_id}` until `start_seconds + produced_seconds` reaches the target or the session reports `completed`. Polls use `clamp(target_duration ?? 2, 1...6)` seconds, and each status GET refreshes the server's session idle timeout. Initial HLS preparation checks status once so an encoder failure is reported before the item attaches. A configurable 10-minute wait deadline leaves the player paused with Retry and Start-from-Beginning actions instead of failing outright. Session status `404` triggers one fresh session rebuild at the same target; a second `404` reports `"The playback session expired. Try again."`. Server `failed` state and `502` fail without retry loops, with an explicit transcoding-failure message when the server sends none; a terminal `failed` session is released so Retry creates a fresh one, and starting or seeking clears a stale resume-wait message. `401` surfaces re-pairing, transient transport failures use bounded exponential backoff, and session creation honors `429 Retry-After`. While paused, the client polls status using `expires_in_seconds` (half the remaining timeout, clamped 1...30 seconds) so an HLS session does not expire; a `404` or `failed` status ends the pause with a retryable error.
@@ -99,7 +100,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
   1. Client sends `POST /api/v1/playback/session`.
   2. Server responds with mode (`direct` or `hls`), playback URL, a `subtitle_tracks` array (embedded and sidecar WebVTT tracks), and resume timestamp. Sidecar tracks use `/api/v1/subtitles/{media_id}/sidecar/{index}.vtt`; embedded tracks use the probe stream index.
   3. Client binds the URL directly to `AVPlayer`.
-- **History & Progress:** There is no separate History tab. Browse reloads history after playback and on revision changes, marking videos with no history entry as "Unplayed" and drawing a thumbnail progress bar for partially watched videos. History can be cleared from Settings.
+- **History & Progress:** There is no separate History tab. Browse loads all pages of device history after playback and on revision changes, marking videos with no history entry as "Unplayed" and drawing a thumbnail progress bar for partially watched videos. Clearing history affects only this device on the connected server.
 - **Directory Pagination:** Browse endpoints return offset-based pages (`offset`, `limit`, and `has_more`). The client appends the next page as the browser reaches the end and drops duplicate media IDs. The virtual root is built from the complete source list, which is not paginated.
 - **Image handling:** Thumbnails and full-screen images are decoded and downsampled off the main thread. The thumbnail cache keeps up to 32 MB in memory and 256 MB on disk, pruning the oldest files, and the shared HTTP cache uses the same 32 MB / 256 MB limits.
 
@@ -107,10 +108,11 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 
 ## 6. Offline Downloads & Server Conversion
 
+- **Downloaded playback:** Resume and progress updates require a connection to the owning server. Disconnected playback starts from the beginning and progress is never queued for later sync.
 - **Server ownership:** Downloads belong to the server that provided them. Switching between verified addresses for the same server keeps its downloads. Renaming the server or Mac changes its identity. Old copies stay playable from Downloads, but cannot resume transfers or submit progress through the new identity.
 - **Upgrading:** Completed files from versions without server ownership appear as **Local only**. To link a file to a server or restart an unfinished transfer, open Browse on that server and start a fresh download.
 - **Verification:** The app checks HTTP status, media type, assembled file size and byte ranges before storing a completed file. It acknowledges converted files only after successful storage.
-- **Direct downloads:** With Conversion Quality set to Original, when AVFoundation can play the source container, the client downloads the server's original file.
+- **Direct downloads:** With Conversion Quality set to Original, the app checks both container and probed codecs. Incompatible or uncertain video uses conversion when available. Without conversion, an unverified original requires explicit confirmation and known incompatible video is unavailable.
 - **Server conversion:** When the source is not playable locally (for example MKV, AVI, or WMV), the client asks the server to convert it if the server advertises `download_jobs` with `capability_version >= 4`. Otherwise the item is shown as "Not Available Offline."
 - **Conversion quality:** A separate Conversion Quality setting defaults to Original. Explicit 480p, 720p, and 1080p choices appear only when the server advertises `download_quality_renditions` with `capability_version >= 6`; older servers show Original only. A selected height is a maximum: the server scales larger sources down, may remux or copy smaller compatible sources, and never upscales. An explicit quality applies to all new video downloads, including files AVFoundation could otherwise play, and those downloads use the server's download-job path. Audio and images ignore the setting. The playback Streaming Quality setting is independent. The requested quality is saved with each job so retries reuse it.
 - **Job lifecycle:** `POST /api/v1/downloads` creates a job or reuses a ready one. The client polls `GET /api/v1/downloads/{job_id}` every 2 seconds, backing off to 10 seconds, through `queued`, `converting`, `ready`, `failed`, `canceled`, and `expired`.
@@ -129,7 +131,8 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 To support open-source development without restricting features:
 - Products:
   - `openvideo.tip.coffee` (Consumable coffee tip)
-  - `openvideo.tip.annual` (Consumable annual support tip)
+  - `openvideo.tip.annual` (Year of Coffee, one-time consumable)
+- Both tips are voluntary and never renew. See [local StoreKit testing](docs/release.md#local-storekit-testing).
 - Prices are configured in App Store Connect and shown using StoreKit's localized `displayPrice`; the app does not hardcode dollar amounts.
 - Strict Rule: **No functional gating.** Every feature (streaming, downloading, transcoding, subtitles) is accessible without payment.
 
