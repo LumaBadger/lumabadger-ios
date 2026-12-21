@@ -1,0 +1,20 @@
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "swift"
+    directory: "/Packages/OpenVideoKit"
+    schedule:
+      interval: "weekly"
+    groups:
+      swift-dependencies:
+        patterns:
+          - "*"
