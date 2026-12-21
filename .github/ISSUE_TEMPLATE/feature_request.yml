@@ -1,0 +1,70 @@
+name: Feature request
+description: Suggest an improvement or new feature for the OpenVideo iOS or iPadOS client.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a feature. Please focus on the problem or use case first so maintainers can evaluate the best solution.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem are you trying to solve, or what workflow would this improve?
+      placeholder: "When I..., I want to... so that..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or feature you would like to see.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area of the app
+      description: Which part of the client does this mainly affect?
+      options:
+        - Server connection and pairing
+        - File browsing and discovery
+        - Playback
+        - Subtitles and captions
+        - Downloads and offline use
+        - Settings
+        - Tips and support
+        - Other / unsure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: server-change
+    attributes:
+      label: Does this require server support?
+      description: OpenVideo prefers server-side handling for media, metadata, and shared state. Choose "Unsure" if you do not know.
+      options:
+        - "No"
+        - "Yes"
+        - "Unsure"
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or other approaches you have considered.
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, mockups, links, or other details that help explain the request.
+    validations:
+      required: false

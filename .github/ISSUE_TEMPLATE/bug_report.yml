@@ -1,0 +1,116 @@
+name: Bug report
+description: Report a bug in the OpenVideo iOS or iPadOS client.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please redact pairing tokens, credentials, and sensitive hostnames or IP addresses before submitting diagnostics.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what went wrong.
+    validations:
+      required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: App version and build number
+      placeholder: "1.2.0 (42)"
+      description: Found in the app's version or settings information.
+    validations:
+      required: true
+
+  - type: input
+    id: server-version
+    attributes:
+      label: Server version and capability version
+      placeholder: "0.9.0 (capability_version 4)"
+      description: Include both the OpenVideo Server version and its advertised capability_version.
+    validations:
+      required: true
+
+  - type: input
+    id: device-model
+    attributes:
+      label: iPhone or iPad model
+      placeholder: "iPhone 16 Pro / iPad Air (M2)"
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: iOS or iPadOS version
+      placeholder: "iOS 18.5 / iPadOS 18.5"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection-type
+    attributes:
+      label: Connection type
+      description: How is the app connected to the server?
+      options:
+        - Bonjour / local discovery
+        - LAN / local IP
+        - Remote HTTPS / advertised endpoint
+        - Manual hostname or IP
+        - Unsure
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: playback-mode
+    attributes:
+      label: Direct Play or HLS
+      description: Which playback path was used? Choose "Not applicable" if the issue is unrelated to playback.
+      options:
+        - Direct Play
+        - HLS
+        - Not applicable
+        - Unsure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: conversion-quality
+    attributes:
+      label: Download conversion quality
+      description: Relevant when the bug involves a server conversion download. Choose "Not applicable" otherwise.
+      options:
+        - Not applicable
+        - Original
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction-steps
+    attributes:
+      label: Reproduction steps
+      description: List the exact steps to reproduce the issue, including what you expected and what happened instead.
+      placeholder: |
+        1. Connect to...
+        2. Open...
+        3. Start playback / download...
+        4. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostic information
+      description: |
+        Include relevant diagnostic information such as server info, error messages, and console logs.
+        Remove pairing tokens, credentials, and sensitive hostnames or IP addresses before pasting.
+      render: text
+    validations:
+      required: true
