@@ -4,7 +4,9 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 
 **Release priorities** — P0 blocks the candidate or its distribution. P1 must pass before public v1.0. P2 is deferred until after release. Start with the two download blockers in §1 while signing and CI work proceed in parallel.
 
-**Review baseline, 2026-12-20** — iOS `d7ebccf`, server `5c3dfd4`, API v11.5.0 and capability version 6. All 220 Swift package tests and the contract audit passed. UIKit builds, physical-device playback and a signed archive still need independent verification.
+**RC1 review, 2026-12-21** — All 233 Swift tests, the v11.5.0 contract audit,
+workflow lint and unsigned simulator and device builds passed locally.
+Hosted checks, physical-device playback and distribution signing remain open.
 
 ---
 
@@ -14,7 +16,7 @@ This document tracks the work needed to ship the OpenVideo iOS client through Te
 - **Branching:** Trunk-based development; short-lived feature branches; no permanent `develop` branch.
 - **Default branch:** `master`.
 - **Tagging:** Annotated SemVer tags (`v1.2.3`); the tag is the release source of truth.
-- **Release boundary:** CI archives and uploads to TestFlight; App Store submission and release remain manual.
+- **Release boundary:** RC1 builds an unsigned app. TestFlight signing and upload are separate milestones. App Store submission remains manual.
 - **Artifact rule:** Build once, test that build, and promote the same build to App Store review. Do not rebuild between TestFlight and submission.
 - **Scope rule:** Avoid GitFlow, `fastlane match`, semantic-release, and a full UI-test matrix unless a concrete need appears.
 - **Server compatibility rule:** Gate features on `capability_version` plus advertised capability flags, never on the server package version. See §1.
@@ -59,7 +61,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
       delegate before moving a file. Check full versus resumed responses,
       range consistency, content and expected final size when known.
       Preserve any valid prior copy until replacement succeeds.
-- [x] 231 Swift tests passed, including ownership, migration, byte ranges,
+- [x] 233 Swift tests passed, including ownership, migration, byte ranges,
       truncation and delegate HTTP errors. The simulator package compiled.
 - [ ] Exercise original and converted transfers with 200, valid 206, invalid
       ranges, 401, 403, 404, 410, 416, 503, truncated data and insufficient
@@ -153,6 +155,9 @@ the hosted Xcode 26.6 job on macos-26 before requiring the check.
 - [x] Run `swift test --disable-sandbox` in `Packages/OpenVideoKit`.
 - [x] Build for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
 - [x] Cancel superseded runs with workflow `concurrency`.
+- [x] Pin workflow actions, add workflow lint and configure weekly Dependabot
+      checks for Swift and GitHub Actions. Review issue forms and RC notes.
+- [ ] Confirm hosted dependency updates and private vulnerability reporting.
 - [ ] Verify a clean checkout passes without local state.
 - [ ] Protect the default branch, require pull requests and passing CI.
 - [ ] Protect `v*` tags from deletion or moving.
@@ -288,10 +293,13 @@ remain separate external release work. The table describes the intended distribu
 
 ## 9. First Release Sequence
 
+Merge the RC preparation PR into `master` and follow the [RC1 handoff](docs/release.md#rc1-handoff).
+The remaining steps cover distribution and the stable release.
+
 1. Resolve the remaining §0 inputs: demo server owner/credentials and App Store Connect product creator.
 2. Close the §1 server-compatibility gaps and land the regression tests.
-3. Add CI, make it required, and verify a clean checkout.
-4. Add the privacy manifest and encryption declaration; publish privacy policy and support URL.
+3. Verify hosted CI from a clean checkout and require both PR checks.
+4. Verify the bundled privacy manifest and encryption declaration. Publish privacy and support URLs.
 5. Create the App Store Connect record, IAPs, signing assets, and CI secrets.
 6. Prepare the demo server, screenshots, metadata, and review notes.
 7. Enable and verify signing and upload before tagging `v1.0.0`.
@@ -327,7 +335,6 @@ Not v1.0 blockers; do not delay TestFlight for these.
 - [ ] Attach dSYM archives and checksums.
 - [ ] Link to TestFlight and the App Store listing.
 - [ ] Add one XCUITest smoke test target and run it on a single simulator.
-- [ ] Commit/enable dependency automation (Dependabot or Renovate).
 - [ ] Cache SwiftPM dependencies and build output; review macOS minutes and caching costs.
 - [ ] Establish a crash and feedback loop through App Store Connect and TestFlight; optionally add MetricKit.
 - [ ] Decide the release cadence.

@@ -8,5 +8,5 @@ Describe what changed, the affected devices and any migration or recovery steps.
 - [ ] Contract audit passes. Any server changes include the required contract and compatibility updates.
 - [ ] Documented device checks, including offline and reconnect behavior where relevant.
 - [ ] Reviewed privacy, permissions, signing, StoreKit and App Review impact.
-- [ ] Updated user-facing docs and the roadmap where applicable.
+- [ ] Updated user-facing docs, the roadmap and the Unreleased changelog where applicable.
 - [ ] Signed off all commits under the DCO.

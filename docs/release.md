@@ -5,9 +5,20 @@
 Run the commands in [CONTRIBUTING.md](../CONTRIBUTING.md) and
 `bash scripts/test_release_version.sh`. GitHub CI uses Xcode 26.6 on
 [macos-26](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md).
-Verify **Swift tests and simulator build** from a clean checkout before
-requiring that check and pull requests on `master`. Restrict `v*` creation
+Verify **Workflow lint** and **Swift tests and simulator build** on GitHub
+before requiring both checks and pull requests on `master`. The separate
+**Audit contract coverage** workflow has path filters. Keep it optional
+because the main Swift job runs the audit on every PR. Restrict `v*` creation
 to maintainers and prohibit tag deletion and movement.
+
+## RC1 handoff
+
+Review the [candidate notes](../CHANGELOG.md) and check each PR commit for
+DCO sign-off before merging `release/1.0.0-rc.1` into `master`. Preserve
+sign-off on the merge result. Wait for green CI on the merged commit and
+confirm the matching server candidate installs from PyPI. Record both SHAs
+and tag the tested iOS commit on `master` as `v1.0.0-rc.1`. Verify the
+unsigned device build reports version `1.0.0` and the expected build number.
 
 ## Unsigned tags
 

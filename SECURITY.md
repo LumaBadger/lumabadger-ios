@@ -2,13 +2,10 @@
 
 ## Supported Versions
 
-Security fixes target the latest release line. Older releases may not receive
-backports; update to the latest version before reporting an issue that is
-already fixed.
-
-| Version | Supported |
-|---------|-----------|
-| 1.0.x   | Yes       |
+During release testing, security fixes target the active 1.0 candidate,
+currently `1.0.0-rc.1`. Each new candidate supersedes the previous one.
+After 1.0.0 ships, fixes target the latest stable 1.0.x release. Earlier
+development releases, including 0.9.0, are unsupported.
 
 ## Reporting a Vulnerability
 
