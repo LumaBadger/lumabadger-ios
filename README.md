@@ -1,5 +1,12 @@
 # OpenVideo iOS Client (`openvideo-ios`)
 
+[![iOS CI](https://github.com/isaiah1112/openvideo-ios/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/isaiah1112/openvideo-ios/actions/workflows/ci.yml)
+[![Contract audit](https://github.com/isaiah1112/openvideo-ios/actions/workflows/contract-audit.yml/badge.svg?branch=master)](https://github.com/isaiah1112/openvideo-ios/actions/workflows/contract-audit.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Platform: iOS 17+ / iPadOS 17+](https://img.shields.io/badge/platform-iOS%2017%2B%20%7C%20iPadOS%2017%2B-blue.svg)](OpenVideo.xcodeproj)
+[![Swift 6.0](https://img.shields.io/badge/swift-6.0-orange.svg)](Packages/OpenVideoKit/Package.swift)
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/isaiah1112/openvideo-ios?utm_source=readme&utm_medium=badge)
+
 A modern, native iOS and iPadOS client application written in Swift and SwiftUI for the OpenVideo ecosystem. Built to recreate the speed, simplicity, and direct file browsing of Air Video HD, with native full-screen video and image viewing, background audio streaming, offline downloads with server-side conversion for unsupported formats, in-browser watch progress, and developer support via StoreKit 2 tips.
 
 ---
