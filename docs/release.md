@@ -16,6 +16,12 @@ Create annotated tags on tested commits merged to `master`. The
 unsigned Release configuration for a generic iOS device. There is no signing
 or upload in this workflow. Project version values are local defaults.
 
+The release workflow compares the bundled `THIRD_PARTY_NOTICES.md` with the
+[repository copy](../THIRD_PARTY_NOTICES.md). Keep dependency notices above
+the “Updating This File” heading, where the app stops displaying the document.
+During device QA, open **Settings → About → Third-Party Licenses** in airplane
+mode and verify that the full GRDB copyright and MIT terms are readable.
+
 | Example | Marketing version | Intended audience |
 | --- | --- | --- |
 | v1.0.0-beta.1 | 1.0.0 | Internal testing |

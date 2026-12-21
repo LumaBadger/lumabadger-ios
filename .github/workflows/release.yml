@@ -43,4 +43,5 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$VERSION"
           test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$BUILD"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
+          cmp THIRD_PARTY_NOTICES.md "$app/THIRD_PARTY_NOTICES.md"
           echo "Unsigned $CHANNEL build $VERSION ($BUILD). No upload." >> "$GITHUB_STEP_SUMMARY"

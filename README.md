@@ -162,7 +162,8 @@ TabView
     ├── Connection details and saved connection addresses
     ├── Saved servers and cache management
     ├── Clear watch history
-    └── "Support OpenVideo" (Tip Jar)
+    ├── "Support OpenVideo" (Tip Jar)
+    └── About → Third-Party Licenses
 ```
 
 ---
@@ -197,7 +198,7 @@ When `contracts/openapi.yaml` changes, read the changelog, re-run the gap audit,
 
 ## 11. License and Contributing
 
-- **License:** The source is licensed under the [Apache License 2.0](LICENSE). The [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) list attribution, including GRDB.swift (MIT).
+- **License:** The source is licensed under the [Apache License 2.0](LICENSE). The [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) list attribution, including GRDB.swift (MIT). Read the bundled notices offline in **Settings → About → Third-Party Licenses**.
 - **Trademarks:** The Apache-2.0 license covers the code, not the OpenVideo name, logo, or app icon. See [TRADEMARK.md](TRADEMARK.md).
 - **Contributing:** Contributions are accepted under the inbound Apache-2.0 license and require a Developer Certificate of Origin sign-off (`git commit -s`). See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Security:** Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
