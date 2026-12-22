@@ -1,0 +1,119 @@
+# iOS release checklist
+
+## Maintainer tasks before RC1
+
+- Register `org.lumabadger.player` with team `5Y7M2F6HK3`. Confirm availability of
+  LumaBadger Player in App Store Connect and select the new identifier before upload.
+- Configure Buy a Coffee (`lumabadger.tip.coffee`, US $9.99) and Year of Coffee
+  (`lumabadger.tip.annual`, US $99) as consumables. Test both in the sandbox.
+- Verify public access to [privacy](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/privacy.md)
+  and [support](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/support.md)
+  after merging to master and restoring public visibility.
+- Recheck branch protections and Actions after transfer. Test fresh discovery,
+  pairing and downloads on a device. The unsigned tag build requires a separate
+  signed archive for TestFlight.
+
+## Local checks and hosted CI
+
+Run the commands in [CONTRIBUTING.md](../CONTRIBUTING.md) and
+`bash scripts/test_release_version.sh`. GitHub CI uses Xcode 26.6 on
+[macos-26](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md).
+Verify **Workflow lint** and **Swift tests and simulator build** on GitHub
+before requiring both checks and pull requests on `master`. The separate
+**Audit contract coverage** workflow has path filters. Keep it optional
+because the main Swift job runs the audit on every PR. Restrict `v*` creation
+to maintainers and prohibit tag deletion and movement.
+
+## RC1 handoff
+
+Review the [candidate notes](../CHANGELOG.md) and check each PR commit for
+DCO sign-off before merging `release/1.0.0-rc.1` into `master`. Preserve
+sign-off on the merge result. Wait for green CI on the merged commit and
+confirm the matching server candidate installs from PyPI. Record both SHAs
+and tag the tested iOS commit on `master` as `v1.0.0-rc.1`. Verify the
+unsigned device build reports version `1.0.0` and the expected build number.
+
+## Unsigned tags
+
+Create annotated tags on tested commits merged to `master`. The
+`iOS Release` workflow checks ancestry, tests the package and builds an
+unsigned Release configuration for a generic iOS device. There is no signing
+or upload in this workflow. Project version values are local defaults.
+
+The release workflow compares the bundled `THIRD_PARTY_NOTICES.md` with the
+[repository copy](../THIRD_PARTY_NOTICES.md). Keep dependency notices above
+the “Updating This File” heading, where the app stops displaying the document.
+During device QA, open **Settings → About → Third-Party Licenses** in airplane
+mode and verify that the full GRDB copyright and MIT terms are readable.
+
+| Example | Marketing version | Intended audience |
+| --- | --- | --- |
+| v1.0.0-beta.1 | 1.0.0 | Internal testing |
+| v1.0.0-rc.1 | 1.0.0 | Candidate testing |
+| v1.0.0 | 1.0.0 | App Review after testing |
+
+The build number is the run number of `.github/workflows/release.yml` plus
+1000. Keep that workflow and its counter stable. Never reset the counter or
+upload two binaries with the same version and build number. A rerun retains
+the original number. Check the latest App Store Connect number before enabling
+uploads. Stop if it is greater than or equal to the proposed number.
+
+## Before signing or uploading
+
+1. Confirm membership, agreements, team and the app record for `org.lumabadger.player`.
+   Configure a restricted production environment. Store the distribution
+   certificate, its password, provisioning profile and App Store Connect API
+   credentials there. Document owners and expiry dates outside the repository.
+2. Publish [privacy](privacy.md) and [support](support.md) pages, supply their
+   URLs, and confirm App Store privacy answers with the final signed archive.
+   This build declares no developer collection or tracking. Check the app
+   manifest and bundled GRDB manifest in Xcode's archive privacy report.
+   Review [Apple's required reasons](https://developer.apple.com/documentation/technotes/tn3183-adding-required-reason-api-entries-to-your-privacy-manifest)
+   for preferences, app-container file metadata, displaying disk space and
+   checking capacity before downloads. Reassess the
+   [export declaration](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)
+   when dependencies or encryption change.
+3. Before enabling distribution, add an approved signing step in the same
+   workflow. Import the certificate into a temporary keychain, install the
+   matching profile and archive with the validated version and build.
+   Export using `app-store-connect`. Fail if credentials are missing.
+   Upload only the signed build to the intended TestFlight group. Remove
+   temporary credentials afterward.
+4. Complete the device matrix in [ROADMAP.md](../ROADMAP.md). Manually submit
+   the exact tested stable build with the review server instructions. Keep
+   reviewer credentials out of source control.
+
+## Hotfixes
+
+Branch from the affected release tag, reproduce the issue and add a regression
+test. Merge through a PR to `master`, then tag the tested patch commit.
+Pause a phased rollout when appropriate. Prepare a corrected build for review
+instead of reusing a published tag or build number.
+
+An App Store release cannot roll back installed copies. Verify the patch
+on affected devices and track adoption of the replacement build.
+
+## Local StoreKit testing
+
+In Xcode, edit the app scheme locally. Under Run → Options → StoreKit
+Configuration select the repository’s `LumaBadger.storekit`. Keep the file
+out of the app target. Buy a Coffee (`lumabadger.tip.coffee`, US $9.99) and
+Year of Coffee (`lumabadger.tip.annual`, US $99) are repeatable consumables.
+Check localized prices, successful purchases, cancellation, pending approval,
+repeat purchases and unchanged access to all features. Set the configuration
+back to None before testing the matching App Store Connect sandbox products.
+
+## Submission and review notes
+
+Verify screenshots, privacy and support URLs, both IAP records and their
+review screenshots. Confirm the tested TestFlight version and build. Choose
+the rollout plan and assign someone to monitor failures and pause any phased
+release. Fill in the following notes privately in App Store Connect after
+testing the read-only public-domain library from outside the LAN. Confirm
+PIN validity for review and include a contact for replacement access.
+
+> LumaBadger connects to a user-hosted media server. No in-app account is
+> created. Add a server manually using [HTTPS demo URL] and pair with [PIN].
+> Browse the sample library, play video and audio, open an image and download
+> a clip for offline playback. Both tips are optional one-time purchases.
+> Every feature works without payment. Contact [review support] for access.

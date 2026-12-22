@@ -1,41 +1,16 @@
-# Trademark Policy
+# LumaBadger brand guidelines
 
-The source code in this repository is licensed under the Apache License,
-Version 2.0. That license covers copyright and patent rights in the code. It
-does **not** grant rights to the OpenVideo name, logo, app icon, or other brand
-identifiers.
+The [Apache License 2.0](LICENSE) covers the project source and our original
+artwork, including the badger, wordmark and app icon. Preserve applicable
+notices when redistributing them. The name and marks identify the official
+LumaBadger Server and LumaBadger Player projects.
 
-## What the license does not cover
+Section 6 addresses trademarks. Use the name to describe the origin of the
+work, reproduce the notices or explain compatibility. Do not suggest that
+the project endorses or operates a fork, service, app or store listing.
+Give independently distributed forks a distinct name and icon so users can
+tell them apart. Ask the maintainers through a repository issue before
+using the identity as official branding.
 
-- The name "OpenVideo" and any confusingly similar name.
-- The OpenVideo app icon, logo, and other visual brand assets under
-  `OpenVideo/Assets.xcassets`.
-- Any domain name, social media handle, or store listing used by the project.
-
-## Permitted uses
-
-You may use the OpenVideo name without prior permission to:
-
-- Refer to the project factually, for example "a client for OpenVideo Server"
-  or "based on the OpenVideo iOS client."
-- Describe compatibility with the OpenVideo protocol or server.
-- Reproduce the name in the unmodified `NOTICE` file as required by the
-  Apache License.
-
-## Uses that require permission
-
-- Distributing a modified app under the "OpenVideo" name or icon.
-- Using the name or icon in a way that implies official endorsement,
-  sponsorship, or affiliation.
-- Registering a domain, app name, or trademark that incorporates "OpenVideo."
-
-## Forks
-
-If you distribute a modified version, use a different app name and icon, and
-make clear that your version is not the official OpenVideo client. You retain
-all rights and obligations that the Apache License grants for the code itself.
-
-## Questions
-
-Open an issue in the repository to request permission for a use not covered
-here. This policy is a project convention, not legal advice.
+The orange folder and play symbol are shared across the player and server.
+Keep the mascot's proportions and leave clear space around the wordmark.

@@ -1,6 +1,6 @@
-# Contributing to OpenVideo iOS
+# Contributing to LumaBadger iOS
 
-Thank you for interest in improving the OpenVideo iOS client. This guide covers
+Thank you for interest in improving the LumaBadger iOS client. This guide covers
 the contribution workflow, local setup, and the developer certificate we require.
 
 ## Code of Conduct
@@ -41,11 +41,11 @@ Requirements:
 - macOS with Xcode 16 or later (Swift 6 toolchain, iOS 17 SDK)
 - The repository checked out at the root
 
-The Swift package lives in `Packages/OpenVideoKit`. SwiftPM needs the sandbox
+The Swift package lives in `Packages/LumaBadgerKit`. SwiftPM needs the sandbox
 disabled for this toolchain:
 
 ```bash
-cd Packages/OpenVideoKit
+cd Packages/LumaBadgerKit
 swift test --disable-sandbox
 ```
 
@@ -62,10 +62,14 @@ swift build --disable-sandbox \
 Build the app itself with Xcode or:
 
 ```bash
-xcodebuild -project OpenVideo.xcodeproj -scheme OpenVideo \
+xcodebuild -project LumaBadger.xcodeproj -scheme LumaBadger \
   -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=NO build
 ```
+
+For unsigned tag builds, version rules, hotfixes and the external signing
+checklist, see [Release setup](docs/release.md). Run
+`bash scripts/test_release_version.sh` from the repository root.
 
 ## Before You Open a Pull Request
 

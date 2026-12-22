@@ -1,13 +1,13 @@
 # Third-Party Notices
 
-The OpenVideo iOS client is distributed under the Apache License, Version 2.0.
+The LumaBadger iOS client is distributed under the Apache License, Version 2.0.
 It depends on the following third-party software. Each dependency remains under
 its own license, and the terms below apply to that component.
 
 ## GRDB.swift
 
 - Project: https://github.com/groue/GRDB.swift
-- Version: 7.x (pinned in `Packages/OpenVideoKit/Package.resolved`)
+- Version: 7.x (pinned in `Packages/LumaBadgerKit/Package.resolved`)
 - License: MIT
 - Copyright: Copyright (C) 2015-2025 Gwendal Roué
 

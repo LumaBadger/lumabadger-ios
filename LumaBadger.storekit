@@ -1,0 +1,31 @@
+{
+  "identifier": "A0CA8FDA-09BB-46B7-9B4F-17E8029D0265",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "9.99",
+      "familyShareable": false,
+      "internalID": "1000000001",
+      "localizations": [
+        { "description": "A one-time thank-you for LumaBadger.", "displayName": "Buy a Coffee", "locale": "en_US" }
+      ],
+      "productID": "lumabadger.tip.coffee",
+      "referenceName": "Buy a Coffee",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "99.00",
+      "familyShareable": false,
+      "internalID": "1000000002",
+      "localizations": [
+        { "description": "A larger one-time tip. Does not renew.", "displayName": "Year of Coffee", "locale": "en_US" }
+      ],
+      "productID": "lumabadger.tip.annual",
+      "referenceName": "Year of Coffee",
+      "type": "Consumable"
+    }
+  ],
+  "settings": { "_locale": "en_US", "_storefront": "USA" },
+  "subscriptionGroups": [],
+  "version": { "major": 3, "minor": 0 }
+}

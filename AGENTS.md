@@ -1,18 +1,18 @@
-# AGENTS.md — Guidelines for AI Coding Agents (`openvideo-ios`)
+# AGENTS.md — Guidelines for AI Coding Agents (`lumabadger-ios`)
 
-This repository contains the native iOS and iPadOS client for **OpenVideo**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to an OpenVideo Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, plays video full screen in any orientation, presents images full screen, plays audio via AVFoundation, shows unplayed and in-progress state directly in the browser, downloads original media for offline playback, requests server-side conversion for unsupported media when the server advertises the capability, and supports voluntary tips via StoreKit 2.
+This repository contains the native iOS and iPadOS client for **LumaBadger**, an open-source personal media streaming client built as a modern spiritual successor to Air Video HD. It connects to a LumaBadger Server instance (over local Bonjour discovery or remote HTTPS), browses media via a virtual file browser, plays video full screen in any orientation, presents images full screen, plays audio via AVFoundation, shows unplayed and in-progress state directly in the browser, downloads original media for offline playback, requests server-side conversion for unsupported media when the server advertises the capability, and supports voluntary tips via StoreKit 2.
 
 ---
 
 ## 1. Core Architectural Tenets (Do Not Deviate)
 
-1. **Thin `.xcodeproj` App Shell:** The Xcode project (`OpenVideo.xcodeproj`) must remain a thin host target responsible only for the main `@main` entry point, app delegate / scene lifecycle, app icon assets, signing, and top-level capabilities (Audio background mode, Network entitlements).
-2. **Modular Domain Logic via Swift Packages:** Core domain logic (networking, media models, file browser state, playback orchestration, offline persistence) must live in modular Swift Package targets (e.g., local package `OpenVideoKit` or multi-package targets). Domain logic and tests must compile and test cleanly via Swift Package Manager commands without requiring a full simulator app build.
+1. **Thin `.xcodeproj` App Shell:** The Xcode project (`LumaBadger.xcodeproj`) must remain a thin host target responsible only for the main `@main` entry point, app delegate / scene lifecycle, app icon assets, signing, and top-level capabilities (Audio background mode, Network entitlements).
+2. **Modular Domain Logic via Swift Packages:** Core domain logic (networking, media models, file browser state, playback orchestration, offline persistence) must live in modular Swift Package targets (e.g., local package `LumaBadgerKit` or multi-package targets). Domain logic and tests must compile and test cleanly via Swift Package Manager commands without requiring a full simulator app build.
 3. **Swift 6 Strict Concurrency:** The codebase enforces full Swift 6 language mode. All async boundaries must strictly adhere to data isolation rules:
    - UI layer and view models bound to `@MainActor`.
    - Models crossing actor boundaries must conform to `Sendable`.
    - Use structured concurrency (`async`/`await`, `TaskGroup`, `AsyncStream`); avoid unstructured `Task { }` unless attaching to a SwiftUI view lifecycle `.task`.
-4. **Codec Strategy (Server Does the Heavy Lifting):** Do not pull in bulky third-party software decoders (like VLCKit, FFmpegKit, or MobileVLCKit) into the client. AVFoundation natively handles MP4, M4V, MOV, H.264, HEVC, AAC, MP3, ALAC, WAV, and WebVTT. Incompatible formats (MKV, AVI, WMV, FLAC, Opus) are transcoded or remuxed to HLS / MP4 on the fly by the OpenVideo server. For offline use, request the server's conversion-and-download job instead of adding a decoder. The client should remain lightweight and rely on Apple frameworks.
+4. **Codec Strategy (Server Does the Heavy Lifting):** Do not pull in bulky third-party software decoders (like VLCKit, FFmpegKit, or MobileVLCKit) into the client. AVFoundation natively handles MP4, M4V, MOV, H.264, HEVC, AAC, MP3, ALAC, WAV, and WebVTT. Incompatible formats (MKV, AVI, WMV, FLAC, Opus) are transcoded or remuxed to HLS / MP4 on the fly by the LumaBadger server. For offline use, request the server's conversion-and-download job instead of adding a decoder. The client should remain lightweight and rely on Apple frameworks.
 5. **Zero Feature Gating:** StoreKit 2 tips are 100% voluntary. No streaming, downloading, transcoding, or audio playback features may be gated behind a tip.
 6. **Fix Server Issues in the Server:** If a problem appears to be explicitly a server issue (for example, an incorrect `Content-Type`, status code, range response, transcoding output, or missing API field), do not mask it with a client workaround. Report the problem and the specific server change required instead. Implement client-side changes only for client defects or when the user explicitly asks for a client workaround.
 7. **Stop Before Workarounds for Missing Server Capability:** When a requested behavior cannot be implemented correctly with the current server API, stop before changing code. State the current API behavior, the missing capability, and the server change required, then wait for direction. In particular:
@@ -40,16 +40,16 @@ Run these commands to verify builds and test runs before finalizing tasks:
 
 ```bash
 # 1. Run package tests (fast, headless, no simulator launch required).
-(cd Packages/OpenVideoKit && swift test)
+(cd Packages/LumaBadgerKit && swift test)
 
 # If SwiftPM's sandbox cannot run on the host
 # (sandbox_apply: Operation not permitted), add --disable-sandbox.
-(cd Packages/OpenVideoKit && swift test --disable-sandbox)
+(cd Packages/LumaBadgerKit && swift test --disable-sandbox)
 
 # 2. Build the iOS app for the Simulator.
 xcodebuild build \
-  -project OpenVideo.xcodeproj \
-  -scheme OpenVideo \
+  -project LumaBadger.xcodeproj \
+  -scheme LumaBadger \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath .build/DerivedData
 
@@ -58,7 +58,7 @@ xcodebuild build \
 #    sandbox creation. Run the xcodebuild command from Terminal.app or Xcode.
 #    In a restricted agent environment, compile the package (including
 #    UIKit-only UI) for the simulator instead.
-(cd Packages/OpenVideoKit && \
+(cd Packages/LumaBadgerKit && \
   SDK=$(xcrun --sdk iphonesimulator --show-sdk-path) && \
   swift build --disable-sandbox --triple arm64-apple-ios17.0-simulator \
     -Xswiftc -sdk -Xswiftc "$SDK" -Xcc -isysroot -Xcc "$SDK")
@@ -72,8 +72,8 @@ Do not change `xcode-select`, developer settings, or sandbox policy to work arou
 ## 3. Repository & Package Layout
 
 ```text
-openvideo-ios/
-├── OpenVideo.xcodeproj          # Thin shell project (App target, Info.plist, Entitlements)
+lumabadger-ios/
+├── LumaBadger.xcodeproj          # Thin shell project (App target, Info.plist, Entitlements)
 ├── AGENTS.md                    # This instruction file
 ├── README.md                    # Architecture and product summary
 ├── ROADMAP.md                   # Release roadmap and compatibility inputs
@@ -86,26 +86,26 @@ openvideo-ios/
 │   └── deviations.md            # Open spec ambiguities and server requests
 ├── docs/                        # Published project documentation
 │   └── compatibility-matrix.md  # Client/server compatibility matrix (contract version, endpoints, capability floor, degradation)
-├── OpenVideo/                   # App Shell Source
+├── LumaBadger/                   # App Shell Source
 │   ├── App/
-│   │   ├── OpenVideoApp.swift   # @main entry point; boots OpenVideoKit
+│   │   ├── LumaBadgerApp.swift   # @main entry point; boots LumaBadgerKit
 │   │   └── RootTabView.swift    # 3-tab top-level navigation container
 │   ├── Assets.xcassets          # App icons, accent colors
-│   └── OpenVideo.entitlements   # Network access, background modes
+│   └── LumaBadger.entitlements   # Network access, background modes
 └── Packages/
-    └── OpenVideoKit/            # Core Local Swift Package containing domain modules
+    └── LumaBadgerKit/            # Core Local Swift Package containing domain modules
         ├── Package.swift
         ├── Sources/
-        │   ├── OpenVideoCore/   # Domain models (Media, Source, PlaybackSession, DownloadJob, Sendable types)
-        │   ├── OpenVideoNetwork/# APIClient, Bonjour discovery, download job DTOs
-        │   ├── OpenVideoStorage/# GRDB migrations, downloads, conversion jobs, bookmarks, tokens
-        │   ├── OpenVideoPlayer/ # PlaybackController, NowPlayingController, WebVTT parsing
-        │   └── OpenVideoUI/     # SwiftUI tabs, browser, players, settings, tip jar, view models
+        │   ├── LumaBadgerCore/   # Domain models (Media, Source, PlaybackSession, DownloadJob, Sendable types)
+        │   ├── LumaBadgerNetwork/# APIClient, Bonjour discovery, download job DTOs
+        │   ├── LumaBadgerStorage/# GRDB migrations, downloads, conversion jobs, bookmarks, tokens
+        │   ├── LumaBadgerPlayer/ # PlaybackController, NowPlayingController, WebVTT parsing
+        │   └── LumaBadgerUI/     # SwiftUI tabs, browser, players, settings, tip jar, view models
         └── Tests/
-            ├── OpenVideoCoreTests/
-            ├── OpenVideoNetworkTests/ # Mock URLProtocol tests (offline API tests)
-            ├── OpenVideoStorageTests/ # In-memory GRDB tests
-            └── OpenVideoPlayerTests/  # Resume, transport, and WebVTT tests
+            ├── LumaBadgerCoreTests/
+            ├── LumaBadgerNetworkTests/ # Mock URLProtocol tests (offline API tests)
+            ├── LumaBadgerStorageTests/ # In-memory GRDB tests
+            └── LumaBadgerPlayerTests/  # Resume, transport, and WebVTT tests
 ```
 
 ## 4. Coding Standards & Conventions
@@ -149,14 +149,14 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 
 ### 4.4 Persistence with GRDB.swift
 
-- Maintain a single shared `DatabaseQueue` owned by `AppDatabase` inside OpenVideoStorage.
+- Maintain a single shared `DatabaseQueue` owned by `AppDatabase` inside LumaBadgerStorage.
 - Register every schema change in `AppDatabase.migrator` using `DatabaseMigrator`; never mutate the schema ad hoc.
 - The current schema includes `server_bookmarks` (saved servers, device identity) and `offline_media` (download state, resume data, conversion job id/status/progress/expiry/error/acknowledgment/artifact extension/requested quality).
 - Use parameterized queries or GRDB's query builder. In tests, initialize SQLite using in-memory databases (DatabaseQueue()).
 
 ### 4.5 Offline Downloads & Conversion Jobs
 
-- Use URLSessionConfiguration.background(withIdentifier: "org.openvideo.downloads").
+- Use URLSessionConfiguration.background(withIdentifier: "org.lumabadger.downloads").
 - Save completed media files into the application’s Application Support/Downloads/ directory (not Caches/ or temporary folders that iOS can purge).
 - Direct downloads store the server's original file; offline playback still depends on AVFoundation supporting the source container and codecs.
 - For unsupported containers, use server-side conversion only when `ServerInfo.supportsDownloadJobs` is true. That requires `capability_version >= 4` and the `download_jobs` capability. Do not add third-party decoders or pretend an unplayable file is playable.
@@ -175,10 +175,10 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 ### 4.6 StoreKit 2 Guidelines
 
 - Use the Product.products(for:) async API to fetch the voluntary support products:
-  - openvideo.tip.coffee (auto-renewable monthly support, $9.99)
-  - openvideo.tip.annual (one-time annual support, $99)
+  - lumabadger.tip.coffee (one-time consumable, $9.99)
+  - lumabadger.tip.annual (one-time consumable, $99)
 - Prices are configured in App Store Connect and shown via StoreKit's localized `displayPrice`. Never hardcode a price in UI.
-- The coffee product must disclose that it renews monthly until canceled and link to the standard Apple subscription terms and privacy policy. The annual product is a consumable and must not auto-renew.
+- Both products are voluntary consumables. Neither renews or grants an entitlement.
 - These products never unlock features, content, or server access. Do not add paywalls or entitlement checks for them.
 - Verify transactions via VerificationResult.verified(let transaction).
 - Finish all transactions explicitly: await transaction.finish().
@@ -201,7 +201,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 
 ### 4.8 API Contract & Wire Compatibility
 
-- `contracts/openapi.yaml` is the sole authority for endpoints, parameters, request and response shapes, enum wire values, date formats, and status codes. `contracts/CHANGELOG.md` identifies breaking changes. The implemented version is recorded in `contracts/implementation-status.md` (currently **v11.5.0**). The download operations in `contracts/openapi.yaml` — job creation (202 for a new job, 200 for a reused active one), polling, artifact download, acknowledge, and cancel — are the canonical download contract; the server repository's `DOWNLOAD_CLIENT.md` is a non-normative companion guide only.
+- `contracts/openapi.yaml` is the sole authority for endpoints, parameters, request and response shapes, enum wire values, date formats, and status codes. `contracts/CHANGELOG.md` identifies breaking changes. The implemented version is recorded in `contracts/implementation-status.md` (currently **v11.5.1**). The download operations in `contracts/openapi.yaml` — job creation (202 for a new job, 200 for a reused active one), polling, artifact download, acknowledge, and cancel — are the canonical download contract; the server repository's `DOWNLOAD_CLIENT.md` is a non-normative companion guide only.
 - On every contract update: read the changelog, re-audit every operation and component schema into `contracts/gap-report.md`, implement all `PARTIAL`, `DIVERGENT`, and `MISSING` items, then update `implementation-status.md` with `IMPLEMENTED` rows and file:line references. Record unresolved spec defects in `contracts/deviations.md`; do not guess or silently work around them.
 - Run `ruby scripts/contract_audit.rb` after any contract change and before merging or releasing; it fails when the contract version, audit coverage, or implemented status does not match `contracts/openapi.yaml`. Follow `contracts/AUDIT.md` for the manual audit steps the script cannot prove.
 - Match JSON keys exactly. The spec uses snake_case keys; the client decodes with `.convertFromSnakeCase` and declares custom `CodingKeys` using the converted camel-case names (for example `sourceId`, `fileUrl`, `mediaId`). Verify the decoder strategy does not mangle any key.
@@ -213,7 +213,7 @@ The player must handle vertical video (9:16), horizontal video (16:9), and squar
 ## 5. Testing Requirements for Agents
 
 1. Fast Headless Tests:
-   - Run `swift test` from `Packages/OpenVideoKit`. API client tests must use custom `URLProtocol` mocks to simulate server responses and errors (404, 403, 500) without real network calls.
+   - Run `swift test` from `Packages/LumaBadgerKit`. API client tests must use custom `URLProtocol` mocks to simulate server responses and errors (404, 403, 500) without real network calls.
    - Persistence tests must run in-memory via GRDB.
    - Conversion tests must cover capability gating, job decoding/error mapping, polling transitions, Range resume, size verification, acknowledgment, cancellation, and expired-job retry without real network calls.
    - Test playback resume calculation logic:
