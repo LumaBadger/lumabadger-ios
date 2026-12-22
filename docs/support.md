@@ -1,4 +1,8 @@
-# OpenVideo support
+# LumaBadger support
+
+LumaBadger Player requires a fresh installation. Pair with
+[LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
+The player leaves OpenVideo data untouched. Download media again in the new app.
 
 - **Can't connect** — Check that the server is running, allow Local Network
   access for discovery, or enter the server address manually. Request a new

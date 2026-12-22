@@ -1,10 +1,14 @@
-# OpenVideo iOS Release Roadmap
+# LumaBadger iOS Release Roadmap
 
-This document tracks the work needed to ship the OpenVideo iOS client through TestFlight and the App Store. It is intentionally lightweight: trunk-based development, tag-driven releases, and a manual App Store submission boundary.
+LumaBadger Player requires a fresh installation. Pair with
+[LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
+The player leaves OpenVideo data untouched. Download media again in the new app.
+
+This document tracks the work needed to ship the LumaBadger iOS client through TestFlight and the App Store. It is intentionally lightweight: trunk-based development, tag-driven releases, and a manual App Store submission boundary.
 
 **Release priorities** — P0 blocks the candidate or its distribution. P1 must pass before public v1.0. P2 is deferred until after release. Start with the two download blockers in §1 while signing and CI work proceed in parallel.
 
-**RC1 review, 2026-12-21** — All 233 Swift tests, the v11.5.0 contract audit,
+**RC1 review, 2026-12-22** — All 235 Swift tests, the v11.5.1 contract audit,
 workflow lint and unsigned simulator and device builds passed locally.
 Hosted checks, physical-device playback and distribution signing remain open.
 
@@ -21,7 +25,7 @@ Hosted checks, physical-device playback and distribution signing remain open.
 - **Scope rule:** Avoid GitFlow, `fastlane match`, semantic-release, and a full UI-test matrix unless a concrete need appears.
 - **Server compatibility rule:** Gate features on `capability_version` plus advertised capability flags, never on the server package version. See §1.
 - **Server endpoint discovery:** Bonjour TXT is limited to `server_id`, `version`, and `requires_auth`; it never advertises endpoint URLs. After pairing, fetch the authenticated `GET /api/v1/server/endpoints` list and verify its `server_id` before sending the bearer token. The endpoint API is the sole source of advertised URLs.
-- **API contract:** `contracts/openapi.yaml` (currently **v11.5.0**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
+- **API contract:** `contracts/openapi.yaml` (currently **v11.5.1**) is the sole authority for wire endpoints, shapes, enums, timestamps, and errors. Keep `contracts/gap-report.md` and `contracts/implementation-status.md` current, record ambiguities in `contracts/deviations.md`, and re-audit on every contract bump. No compatibility shims or dual-decoding paths.
 - **Availability:** United States only for v1.0.
 - **Desktop:** Offer the app on Apple Silicon Macs as “Designed for iPad.”
 - **GitHub Release:** Not required for v1.0.
@@ -61,7 +65,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
       delegate before moving a file. Check full versus resumed responses,
       range consistency, content and expected final size when known.
       Preserve any valid prior copy until replacement succeeds.
-- [x] 233 Swift tests passed, including ownership, migration, byte ranges,
+- [x] 235 Swift tests passed, including ownership, migration, byte ranges,
       truncation and delegate HTTP errors. The simulator package compiled.
 - [ ] Exercise original and converted transfers with 200, valid 206, invalid
       ranges, 401, 403, 404, 410, 416, 503, truncated data and insufficient
@@ -83,7 +87,7 @@ Settled decisions are recorded in §1 (capability floor), §5 (tip products), §
 
 ### Contract baseline
 
-The transport and identity checks are implemented, and the client tracks API contract **v11.5.0** (34 operations, 30 component schemas; v11.5.0 reports macOS privacy denials as `403` and adds the encoder stderr tail to `PlaybackSessionStatus.error`, and v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the compatibility matrix is published in `docs/compatibility-matrix.md`, with runtime verification tracked separately above.
+The transport and identity checks are implemented, and the client tracks API contract **v11.5.1** (34 operations, 30 component schemas; v11.5.0 reports macOS privacy denials as `403` and adds the encoder stderr tail to `PlaybackSessionStatus.error`, and v11.4.0 gates the `download_jobs` and `download_quality_renditions` capabilities on conversion readiness). Diagnostics, explicit 404 classification, capability logging, the unsupported-server path, and the reused-download-job regression test are implemented; the compatibility matrix is published in `docs/compatibility-matrix.md`, with runtime verification tracked separately above.
 
 ### iOS handoff — server contract
 
@@ -99,7 +103,7 @@ Authenticated `GET /api/v1/server/endpoints` requires the device bearer token an
 
 The contract audit is enforced: `contracts/AUDIT.md` defines the procedure, `scripts/contract_audit.rb` checks version agreement, audit coverage, implemented status, and the change-coupled rule (a spec change must land with a refreshed `gap-report.md` and `implementation-status.md`), and `.github/workflows/contract-audit.yml` runs the gate on pull requests, pushes to `master`, and release tags.
 
-- [x] Include the implemented contract version in the published client/server compatibility matrix. The matrix lives in `docs/compatibility-matrix.md` and records the implemented contract version (v11.5.0), every supported endpoint (all 34 contract operations), the client capability floor (`capability_version` 3, implemented version 6), and the graceful-degradation behavior for each capability level.
+- [x] Include the implemented contract version in the published client/server compatibility matrix. The matrix lives in `docs/compatibility-matrix.md` and records the implemented contract version (v11.5.1), every supported endpoint (all 34 contract operations), the client capability floor (`capability_version` 3, implemented version 6), and the graceful-degradation behavior for each capability level.
 
 #### Server confirmations — closed 2026-12-15
 
@@ -152,7 +156,7 @@ the hosted Xcode 26.6 job on macos-26 before requiring the check.
 
 - [x] Add `.github/workflows/ci.yml`.
 - [x] Pin the macOS runner image and Xcode version.
-- [x] Run `swift test --disable-sandbox` in `Packages/OpenVideoKit`.
+- [x] Run `swift test --disable-sandbox` in `Packages/LumaBadgerKit`.
 - [x] Build for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
 - [x] Cancel superseded runs with workflow `concurrency`.
 - [x] Pin workflow actions, add workflow lint and configure weekly Dependabot
@@ -170,7 +174,7 @@ the hosted Xcode 26.6 job on macos-26 before requiring the check.
 
 ## 3. P0 — Versioning
 
-Build settings already exist (`MARKETING_VERSION` `0.9.0`, `CURRENT_PROJECT_VERSION` `1`). Tag builds override both values. Keep local defaults unchanged.
+Build settings already exist (`MARKETING_VERSION` `1.0.0`, `CURRENT_PROJECT_VERSION` `1000`). Tag builds override both values. Keep local defaults unchanged.
 
 - [x] Derive `CFBundleShortVersionString` from the tag, stripping the leading `v`.
 - [x] Derive `CFBundleVersion` from a monotonic CI counter with a documented offset, using `github.run_number + 1000`.
@@ -207,7 +211,7 @@ xcodebuild archive \
 
 - [ ] Enroll in the Apple Developer Program.
 - [ ] Complete paid apps agreements, tax, and banking setup.
-- [ ] Create the App Store Connect app record with bundle ID `org.openvideo.ios` and an SKU.
+- [ ] Create the App Store Connect app record with bundle ID `org.lumabadger.player` and an SKU.
 - [ ] Create an App Store distribution certificate and provisioning profile.
 - [ ] Create an App Store Connect API key for CI uploads.
 - [ ] Store signing secrets in a protected `production` GitHub Environment.
@@ -215,10 +219,10 @@ xcodebuild archive \
 
 ### Products and metadata
 
-- [ ] Create the Buy a Coffee consumable `openvideo.tip.coffee` at $9.99.
-- [ ] Create the one-time consumable `openvideo.tip.annual` at $99. It must not auto-renew and must never unlock functionality.
+- [ ] Create the Buy a Coffee consumable `lumabadger.tip.coffee` at $9.99.
+- [ ] Create the one-time consumable `lumabadger.tip.annual` at $99. It must not auto-renew and must never unlock functionality.
 - [ ] Add localized one-time tip descriptions and review screenshots.
-- [x] Restrict TipStore to consumables and provide `OpenVideo.storekit`.
+- [x] Restrict TipStore to consumables and provide `LumaBadger.storekit`.
 - [ ] Confirm the products are created by the intended App Store Connect owner before uploading the first build.
 - [ ] Prepare required iPhone and iPad screenshots.
 - [ ] Write the description, keywords, category, age rating, copyright, support URL, and privacy policy URL.

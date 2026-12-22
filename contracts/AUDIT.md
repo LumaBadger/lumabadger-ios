@@ -40,7 +40,7 @@ The script proves coverage and consistency. A human still has to confirm that th
 7. Verify:
 
    ```sh
-   cd Packages/OpenVideoKit && swift test --disable-sandbox
+   cd Packages/LumaBadgerKit && swift test --disable-sandbox
    ruby scripts/contract_audit.rb
    ```
 

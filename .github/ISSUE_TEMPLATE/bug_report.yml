@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a bug in the OpenVideo iOS or iPadOS client.
+description: Report a bug in the LumaBadger iOS or iPadOS client.
 title: "[Bug]: "
 body:
   - type: markdown
@@ -29,7 +29,7 @@ body:
     attributes:
       label: Server version and capability version
       placeholder: "1.0.0rc1 (capability_version 6)"
-      description: Include both the OpenVideo Server version and its advertised capability_version.
+      description: Include both the LumaBadger Server version and its advertised capability_version.
     validations:
       required: true
 

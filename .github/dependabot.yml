@@ -11,7 +11,7 @@ updates:
           - "*"
 
   - package-ecosystem: "swift"
-    directory: "/Packages/OpenVideoKit"
+    directory: "/Packages/LumaBadgerKit"
     schedule:
       interval: "weekly"
     groups:

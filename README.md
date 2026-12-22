@@ -1,19 +1,27 @@
-# OpenVideo iOS Client (`openvideo-ios`)
+![LumaBadger](docs/assets/lumabadger.png)
 
-[![iOS CI](https://github.com/isaiah1112/openvideo-ios/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/isaiah1112/openvideo-ios/actions/workflows/ci.yml)
-[![Contract audit](https://github.com/isaiah1112/openvideo-ios/actions/workflows/contract-audit.yml/badge.svg?branch=master)](https://github.com/isaiah1112/openvideo-ios/actions/workflows/contract-audit.yml)
+# LumaBadger Player (`lumabadger-ios`)
+
+Settings → About shows LumaBadger Player. The Home Screen label is LumaBadger.
+
+LumaBadger Player requires a fresh installation. Pair with
+[LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
+The player leaves OpenVideo data untouched. Download media again in the new app.
+
+[![iOS CI](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/ci.yml)
+[![Contract audit](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/contract-audit.yml/badge.svg?branch=master)](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/contract-audit.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Platform: iOS 17+ / iPadOS 17+](https://img.shields.io/badge/platform-iOS%2017%2B%20%7C%20iPadOS%2017%2B-blue.svg)](OpenVideo.xcodeproj)
-[![Swift 6.0](https://img.shields.io/badge/swift-6.0-orange.svg)](Packages/OpenVideoKit/Package.swift)
-[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/isaiah1112/openvideo-ios?utm_source=readme&utm_medium=badge)
+[![Platform: iOS 17+ / iPadOS 17+](https://img.shields.io/badge/platform-iOS%2017%2B%20%7C%20iPadOS%2017%2B-blue.svg)](LumaBadger.xcodeproj)
+[![Swift 6.0](https://img.shields.io/badge/swift-6.0-orange.svg)](Packages/LumaBadgerKit/Package.swift)
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/LumaBadger/lumabadger-ios?utm_source=readme&utm_medium=badge)
 
-A modern, native iOS and iPadOS client application written in Swift and SwiftUI for the OpenVideo ecosystem. Built to recreate the speed, simplicity, and direct file browsing of Air Video HD, with native full-screen video and image viewing, background audio streaming, offline downloads with server-side conversion for unsupported formats, in-browser watch progress, and developer support via StoreKit 2 tips.
+A modern, native iOS and iPadOS client application written in Swift and SwiftUI for the LumaBadger ecosystem. Built to recreate the speed, simplicity, and direct file browsing of Air Video HD, with native full-screen video and image viewing, background audio streaming, offline downloads with server-side conversion for unsupported formats, in-browser watch progress, and developer support via StoreKit 2 tips.
 
 ---
 
 ## 1. Product Goals & User Experience
 
-- **Frictionless Discovery:** Automatically discover OpenVideo servers running on the local Wi-Fi network via Bonjour (ZeroConf), with manual entry for remote HTTPS/port-forwarded connections. Pair with a 6-digit PIN and an optional custom device name. Saved servers keep every known Bonjour, LAN, external, and manual address so the client can reconnect from home, a VPN, or another network without pairing again.
+- **Frictionless Discovery:** Automatically discover LumaBadger servers running on the local Wi-Fi network via Bonjour (ZeroConf), with manual entry for remote HTTPS/port-forwarded connections. Pair with a 6-digit PIN and an optional custom device name. Saved servers keep every known Bonjour, LAN, external, and manual address so the client can reconnect from home, a VPN, or another network without pairing again.
 - **File-Browser Paradigm:** Browse media files cleanly by folder hierarchy instead of waiting for heavy library scrapes or catalog synchronizations.
 - **Universal Player:** Seamlessly play portrait (9:16 mobile videos), landscape (16:9 films/TV), square (1:1), and arbitrary aspect ratios with proper letterboxing/pillarboxing.
 - **Full-Screen Image Viewer:** Open images in a native full-screen cover with pinch-to-zoom, paging between images in the folder, and save-to-Photos.
@@ -69,7 +77,7 @@ The app adopts an **MVVM + Service Layer** pattern:
                                      v
 +--------------------------------------------------------------------------+
 | Services & Infrastructure                                                |
-|  ├── OpenVideoAPIClient (REST contracts, conversion jobs, auth headers)  |
+|  ├── LumaBadgerAPIClient (REST contracts, conversion jobs, auth headers)  |
 |  ├── ThumbnailCache / LocalCacheViewModel (Thumbnail + network cache)    |
 |  └── OfflineMediaRepository / OfflineStorage (job state, local files)    |
 +--------------------------------------------------------------------------+
@@ -98,7 +106,7 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
   - Watched < 30 seconds: Do not trigger resume prompt; start from beginning.
   - Watched 30s to 90%: Display resume prompt with saved timestamp.
   - Watched > 90%: Mark as completed.
-- **Proxy connections:** Enter the complete advertised base URL, including any port and prefix, such as `https://media.example.com/openvideo`.
+- **Proxy connections:** Enter the complete advertised base URL, including any port and prefix, such as `https://media.example.com/lumabadger`.
 - **Heartbeat:** Sends a progress update ping (`PUT /api/v1/history/{media_id}`) every 15 seconds, when paused, and upon view dismissal. Updates are serialized so an older request cannot overwrite a newer pause position.
 - **Playback Resilience:** Fatal player-item errors, playback-stall notifications, and sustained `waitingToPlayAtSpecifiedRate` periods surface a Retry action that recreates the item at the current position. Before declaring a stall, the player checks session status: server failures surface directly, and ongoing production extends the watchdog at most twice. End of playback is detected from AVPlayerItem notifications and offers Play Again instead of dismissing the screen. Playback activates the shared audio session (video and audio) and deactivates it when the player closes.
 - **HLS Resume Preparation:** When the resume target is already inside AVFoundation's advertised seekable range, the player seeks immediately. Otherwise it detaches the item and polls `GET /api/v1/playback/{session_id}` until `start_seconds + produced_seconds` reaches the target or the session reports `completed`. Polls use `clamp(target_duration ?? 2, 1...6)` seconds, and each status GET refreshes the server's session idle timeout. Initial HLS preparation checks status once so an encoder failure is reported before the item attaches. A configurable 10-minute wait deadline leaves the player paused with Retry and Start-from-Beginning actions instead of failing outright. Session status `404` triggers one fresh session rebuild at the same target; a second `404` reports `"The playback session expired. Try again."`. Server `failed` state and `502` fail without retry loops, with an explicit transcoding-failure message when the server sends none; a terminal `failed` session is released so Retry creates a fresh one, and starting or seeking clears a stale resume-wait message. `401` surfaces re-pairing, transient transport failures use bounded exponential backoff, and session creation honors `429 Retry-After`. While paused, the client polls status using `expires_in_seconds` (half the remaining timeout, clamped 1...30 seconds) so an HLS session does not expire; a `404` or `failed` status ends the pause with a retryable error.
@@ -137,8 +145,8 @@ Many modern home media libraries feature vertical (9:16) phone videos alongside 
 
 To support open-source development without restricting features:
 - Products:
-  - `openvideo.tip.coffee` (Consumable coffee tip)
-  - `openvideo.tip.annual` (Year of Coffee, one-time consumable)
+  - `lumabadger.tip.coffee` (Consumable coffee tip)
+  - `lumabadger.tip.annual` (Year of Coffee, one-time consumable)
 - Both tips are voluntary and never renew. See [local StoreKit testing](docs/release.md#local-storekit-testing).
 - Prices are configured in App Store Connect and shown using StoreKit's localized `displayPrice`; the app does not hardcode dollar amounts.
 - Strict Rule: **No functional gating.** Every feature (streaming, downloading, transcoding, subtitles) is accessible without payment.
@@ -162,7 +170,7 @@ TabView
     ├── Connection details and saved connection addresses
     ├── Saved servers and cache management
     ├── Clear watch history
-    ├── "Support OpenVideo" (Tip Jar)
+    ├── "Support LumaBadger" (Tip Jar)
     └── About → Third-Party Licenses
 ```
 
@@ -177,13 +185,13 @@ TabView
 - **Pairing identity check:** `POST /api/v1/auth/pair` reports the issuing server's `server_id` (contract v11.3.0). The client compares it with the identity the same address reports through unauthenticated `GET /api/v1/server/info` and rejects a pairing whose identities conflict, then stores the resolved identity with the saved server. A missing identity on either side is not a conflict, and a previously stored identity never blocks re-pairing after a server identity change.
 - **Refresh without polling:** When the app becomes active, the network path changes, or a connection attempt fails, the client re-resolves the saved Bonjour service and merges any new LAN addresses whose `serverId` matches. It does not run arbitrary periodic background polling; iOS does not guarantee it.
 - **Settings management:** Connection Addresses lets the user select, add, edit, or remove a saved address without re-pairing. Changing the active address reconnects through the normal identity-checked flow, so the existing pairing token remains valid.
-- **Server endpoint contract:** The full wire contract is [`contracts/openapi.yaml`](contracts/openapi.yaml) (currently v11.5.0), with implementation status in [`contracts/implementation-status.md`](contracts/implementation-status.md) and the published client/server matrix in [`docs/compatibility-matrix.md`](docs/compatibility-matrix.md). Bonjour TXT advertises only `server_id`, `version`, and `requires_auth`; endpoint URLs must never be exposed on an unauthenticated route. After pairing, the client refreshes candidates from authenticated `GET /api/v1/server/endpoints`, which returns `{"server_id":"...","endpoints":[{"url":"...","kind":"external|bonjour|lan","label":"..."}]}`. The client verifies `server_id` before sending any bearer token and tries the returned URLs in order. HTTP 404 means “no advertised endpoints,” not an error; other failures fall back to the Bonjour host/port, manual address, or last known candidate.
+- **Server endpoint contract:** The full wire contract is [`contracts/openapi.yaml`](contracts/openapi.yaml) (currently v11.5.1), with implementation status in [`contracts/implementation-status.md`](contracts/implementation-status.md) and the published client/server matrix in [`docs/compatibility-matrix.md`](docs/compatibility-matrix.md). Bonjour TXT advertises only `server_id`, `version`, and `requires_auth`; endpoint URLs must never be exposed on an unauthenticated route. After pairing, the client refreshes candidates from authenticated `GET /api/v1/server/endpoints`, which returns `{"server_id":"...","endpoints":[{"url":"...","kind":"external|bonjour|lan","label":"..."}]}`. The client verifies `server_id` before sending any bearer token and tries the returned URLs in order. HTTP 404 means “no advertised endpoints,” not an error; other failures fall back to the Bonjour host/port, manual address, or last known candidate.
 
 ---
 
 ## 10. API Contract
 
-The server owns the canonical wire contract at [`contracts/openapi.yaml`](contracts/openapi.yaml). The iOS client implements that contract; it does not define or extend the API locally. The currently implemented version is **v11.5.0** (an error-semantics patch over v11.4.0: the server reports macOS privacy denials as `403` with an actionable message, and `PlaybackSessionStatus.error` carries the encoder failure summary plus a bounded tail of the ffmpeg stderr output).
+The server owns the canonical wire contract at [`contracts/openapi.yaml`](contracts/openapi.yaml). The iOS client implements that contract; it does not define or extend the API locally. The currently implemented version is **v11.5.1**. This revision changes branding and source references only. Capability version remains 6.
 
 The download job contract — job creation (`202` for a new job, `200` for a reused active one), polling, artifact download, acknowledge, and cancel — is defined by the download operations in `contracts/openapi.yaml`. The server repository's `DOWNLOAD_CLIENT.md` is a non-normative companion guide, not the contract.
 
@@ -199,7 +207,7 @@ When `contracts/openapi.yaml` changes, read the changelog, re-run the gap audit,
 ## 11. License and Contributing
 
 - **License:** The source is licensed under the [Apache License 2.0](LICENSE). The [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) list attribution, including GRDB.swift (MIT). Read the bundled notices offline in **Settings → About → Third-Party Licenses**.
-- **Trademarks:** The Apache-2.0 license covers the code, not the OpenVideo name, logo, or app icon. See [TRADEMARK.md](TRADEMARK.md).
+- **Trademarks:** Apache-2.0 covers the code and original artwork. Avoid implying endorsement. See [TRADEMARK.md](TRADEMARK.md).
 - **Contributing:** Contributions are accepted under the inbound Apache-2.0 license and require a Developer Certificate of Origin sign-off (`git commit -s`). See [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Security:** Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 - **Community:** Participation follows the [Contributor Covenant](CODE_OF_CONDUCT.md).

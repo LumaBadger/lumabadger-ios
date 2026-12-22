@@ -1,11 +1,11 @@
-# OpenVideo iOS — Client/Server Compatibility Matrix
+# LumaBadger Player — Client/Server Compatibility Matrix
 
-Last updated: 2026-12-17
+Last updated: 2026-12-22
 
-This matrix describes what the OpenVideo iOS client supports from an OpenVideo Server, which server capabilities each feature depends on, and how the client degrades when a server is older or missing a capability.
+This matrix describes what the LumaBadger iOS client supports from a LumaBadger Server, which server capabilities each feature depends on, and how the client degrades when a server is older or missing a capability.
 
 - Canonical wire contract: [`contracts/openapi.yaml`](../contracts/openapi.yaml)
-- Implemented contract version: **v11.5.0** (34 operations, 30 component schemas)
+- Implemented contract version: **v11.5.1** (34 operations, 30 component schemas)
 - Client-implemented `capability_version`: **6**
 - Minimum supported server `capability_version`: **3**
 
@@ -15,12 +15,14 @@ Per-operation client code references live in [`contracts/implementation-status.m
 
 | Item | Value | Source of truth |
 |---|---|---|
-| Implemented API contract version | v11.5.0 | `contracts/openapi.yaml` |
+| Implemented API contract version | v11.5.1 | `contracts/openapi.yaml` |
 | Operations implemented | 34 of 34 | `contracts/implementation-status.md` |
 | Component schemas implemented | 30 of 30 | `contracts/implementation-status.md` |
 | Client-implemented `capability_version` | 6 | `ServerCapabilityCompatibility` |
 | Client support floor (`capability_version`) | 3 | `ServerCapabilityCompatibility` |
 | Audit result | No PARTIAL, DIVERGENT, MISSING, or open SPEC_ISSUE client items | `contracts/gap-report.md` |
+
+Contract v11.5.1 updates the title and source references only. Discovery uses `_lumabadger._tcp`.
 
 Contract v11.5.0 changes no schema, status code, header, error code, or `capability_version` value. It changes error semantics: the shared `Forbidden` (`403`) response also covers an operating-system privacy denial (for example a launchd-started macOS server that was never granted Full Disk Access and cannot read `~/Movies`), and `PlaybackSessionStatus.error` carries the encoder failure summary plus a bounded tail of the ffmpeg stderr output, with the HLS playlist route returning the same detail under its `502`. The client surfaces the server's privacy-denial message verbatim, keeps `401` (pairing) and `403` (access denied) distinct, and shows the encoder detail trimmed and capped at 4,000 characters.
 
@@ -49,7 +51,7 @@ Additional degradation rules:
 
 ## 3. Supported endpoints
 
-All 34 contract operations are implemented. `Client API` names the Swift API surface in `OpenVideoAPIClient` (or the player layer where noted).
+All 34 contract operations are implemented. `Client API` names the Swift API surface in `LumaBadgerAPIClient` (or the player layer where noted).
 
 ### Server identity and endpoints
 
@@ -148,13 +150,13 @@ The client therefore reuses a session only within a single `PlaybackController` 
 ## 6. Verification
 
 ```bash
-(cd Packages/OpenVideoKit && swift test --disable-sandbox)
+(cd Packages/LumaBadgerKit && swift test --disable-sandbox)
 ruby scripts/contract_audit.rb
 ```
 
 `scripts/contract_audit.rb` fails when the contract version, audit coverage, or implemented status does not match `contracts/openapi.yaml`; `contracts/AUDIT.md` describes the manual audit steps it cannot prove.
 
-## Client behavior under v11.5.0
+## Client behavior under v11.5.1
 
 The client preserves proxy base paths and follows history pagination for
 badges and connected resume. Downloaded playback only uses history from

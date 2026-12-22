@@ -43,7 +43,7 @@ This repository is the iOS and iPadOS client. In scope:
 
 Out of scope:
 
-- Vulnerabilities in OpenVideo Server itself; report those to the server
+- Vulnerabilities in LumaBadger Server itself; report those to the server
   project.
 - API contract ambiguities or server conformance defects; record them in
   `contracts/deviations.md` and report them to the server project.
@@ -69,7 +69,7 @@ undocumented endpoint or trusting an unverified server identity.
 
 ## Dependency Security
 
-Third-party dependencies are pinned in `Packages/OpenVideoKit/Package.resolved`
+Third-party dependencies are pinned in `Packages/LumaBadgerKit/Package.resolved`
 and listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Report a dependency vulnerability that affects this client through the private
 channel above as well.

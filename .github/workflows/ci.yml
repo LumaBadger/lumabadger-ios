@@ -37,12 +37,12 @@ jobs:
       - run: xcodebuild -version
       - run: ruby scripts/contract_audit.rb
       - run: bash scripts/test_release_version.sh
-      - name: Test OpenVideoKit
-        working-directory: Packages/OpenVideoKit
+      - name: Test LumaBadgerKit
+        working-directory: Packages/LumaBadgerKit
         run: swift test --disable-sandbox --disable-automatic-resolution
       - name: Compile the app including UIKit views
         run: |
-          xcodebuild build -project OpenVideo.xcodeproj -scheme OpenVideo \
+          xcodebuild build -project LumaBadger.xcodeproj -scheme LumaBadger \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -onlyUsePackageVersionsFromResolvedFile CODE_SIGNING_ALLOWED=NO

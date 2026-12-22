@@ -1,6 +1,10 @@
-# OpenVideo privacy
+# LumaBadger privacy
 
-OpenVideo connects to the media server you choose. The app developer does
+LumaBadger Player requires a fresh installation. Pair with
+[LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
+The player leaves OpenVideo data untouched. Download media again in the new app.
+
+LumaBadger connects to the media server you choose. The app developer does
 not collect app usage, analytics, identifiers, media or purchase data through
 the app and does not track you.
 

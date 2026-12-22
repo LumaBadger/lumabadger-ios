@@ -1,5 +1,18 @@
 # iOS release checklist
 
+## Maintainer tasks before RC1
+
+- Register `org.lumabadger.player` with team `5Y7M2F6HK3`. Confirm availability of
+  LumaBadger Player in App Store Connect and select the new identifier before upload.
+- Configure Buy a Coffee (`lumabadger.tip.coffee`, US $9.99) and Year of Coffee
+  (`lumabadger.tip.annual`, US $99) as consumables. Test both in the sandbox.
+- Verify public access to [privacy](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/privacy.md)
+  and [support](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/support.md)
+  after merging to master and restoring public visibility.
+- Recheck branch protections and Actions after transfer. Test fresh discovery,
+  pairing and downloads on a device. The unsigned tag build requires a separate
+  signed archive for TestFlight.
+
 ## Local checks and hosted CI
 
 Run the commands in [CONTRIBUTING.md](../CONTRIBUTING.md) and
@@ -47,7 +60,7 @@ uploads. Stop if it is greater than or equal to the proposed number.
 
 ## Before signing or uploading
 
-1. Confirm membership, agreements, team and the app record for `org.openvideo.ios`.
+1. Confirm membership, agreements, team and the app record for `org.lumabadger.player`.
    Configure a restricted production environment. Store the distribution
    certificate, its password, provisioning profile and App Store Connect API
    credentials there. Document owners and expiry dates outside the repository.
@@ -83,9 +96,9 @@ on affected devices and track adoption of the replacement build.
 ## Local StoreKit testing
 
 In Xcode, edit the app scheme locally. Under Run → Options → StoreKit
-Configuration select the repository’s `OpenVideo.storekit`. Keep the file
-out of the app target. Buy a Coffee (`openvideo.tip.coffee`, US $9.99) and
-Year of Coffee (`openvideo.tip.annual`, US $99) are repeatable consumables.
+Configuration select the repository’s `LumaBadger.storekit`. Keep the file
+out of the app target. Buy a Coffee (`lumabadger.tip.coffee`, US $9.99) and
+Year of Coffee (`lumabadger.tip.annual`, US $99) are repeatable consumables.
 Check localized prices, successful purchases, cancellation, pending approval,
 repeat purchases and unchanged access to all features. Set the configuration
 back to None before testing the matching App Store Connect sandbox products.
@@ -99,7 +112,7 @@ release. Fill in the following notes privately in App Store Connect after
 testing the read-only public-domain library from outside the LAN. Confirm
 PIN validity for review and include a contact for replacement access.
 
-> OpenVideo connects to a user-hosted media server. No in-app account is
+> LumaBadger connects to a user-hosted media server. No in-app account is
 > created. Add a server manually using [HTTPS demo URL] and pair with [PIN].
 > Browse the sample library, play video and audio, open an image and download
 > a clip for offline playback. Both tips are optional one-time purchases.

@@ -4,6 +4,12 @@
 
 ## [1.0.0-rc.1] - 2026-12-21
 
+### New installation required
+
+LumaBadger Player requires a fresh installation. Pair with
+[LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
+The player leaves OpenVideo data untouched. Download media again in the new app.
+
 ### Added
 
 - Read third-party licenses offline under Settings → About.
@@ -27,5 +33,5 @@
 - Check HTTP responses, byte ranges and file sizes before replacing a download.
   Recover interrupted conversions without restarting paused transfers.
 
-[Unreleased]: https://github.com/isaiah1112/openvideo-ios/compare/v1.0.0-rc.1...HEAD
-[1.0.0-rc.1]: https://github.com/isaiah1112/openvideo-ios/compare/v0.9.0...v1.0.0-rc.1
+[Unreleased]: https://github.com/LumaBadger/lumabadger-ios/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/LumaBadger/lumabadger-ios/compare/v0.9.0...v1.0.0-rc.1

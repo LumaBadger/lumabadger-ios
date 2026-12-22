@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement or new feature for the OpenVideo iOS or iPadOS client.
+description: Suggest an improvement or new feature for the LumaBadger iOS or iPadOS client.
 title: "[Feature]: "
 body:
   - type: markdown
@@ -45,7 +45,7 @@ body:
     id: server-change
     attributes:
       label: Does this require server support?
-      description: OpenVideo prefers server-side handling for media, metadata, and shared state. Choose "Unsure" if you do not know.
+      description: LumaBadger prefers server-side handling for media, metadata, and shared state. Choose "Unsure" if you do not know.
       options:
         - "No"
         - "Yes"
