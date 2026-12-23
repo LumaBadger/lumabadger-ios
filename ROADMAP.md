@@ -332,6 +332,14 @@ The remaining steps cover distribution and the stable release.
 
 ## 11. P2 — After v1.0
 
+### v1.1.0 — Browse grid view
+
+- [ ] Add a List/Grid selector to the Browse toolbar. Default to List and
+      remember the selected layout across launches.
+- [ ] Adapt the grid to iPhone and iPad widths, including Split View. Keep the
+      existing media sections, playback progress, unplayed indicators and
+      download actions available in both layouts.
+
 Not v1.0 blockers; do not delay TestFlight for these.
 
 - [ ] Optionally create a GitHub Release from the same tag after the App Store build; it is not a v1.0 requirement.
