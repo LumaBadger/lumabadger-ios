@@ -12,6 +12,8 @@ private final class UnsupportedServerStubURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        // Leave this probe pending until the connection race cancels it.
+        if request.url?.host == "stalled.local" { return }
         guard let handler = Self.handler else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
@@ -100,6 +102,29 @@ final class UnsupportedServerConnectionTests: XCTestCase {
         XCTAssertFalse(message.isEmpty)
         XCTAssertNil(environment.client)
         XCTAssertEqual(environment.unsupportedServerBookmark?.id, bookmark.id)
+    }
+
+    func testStalledBonjourReleasesVerifiedFallbackAfterHalfASecond() async {
+        UnsupportedServerStubURLProtocol.handler = { request in
+            try Self.stubResponse(for: request, capabilityVersion: 6)
+        }
+        let local = ServerEndpoint(url: URL(string: "http://stalled.local")!, kind: .bonjour)
+        let remote = ServerEndpoint(url: URL(string: "https://media.test")!, kind: .external)
+        let bookmark = ServerBookmark(
+            name: "Media", baseURL: local.url, endpoints: [local, remote], serverID: "server-a"
+        )
+        let environment = AppEnvironment(database: nil, tokenStore: UnsupportedServerStubTokenStore())
+        environment.sessionProvider = { configuration in
+            configuration.protocolClasses = [UnsupportedServerStubURLProtocol.self]
+            return URLSession(configuration: configuration)
+        }
+
+        let start = ContinuousClock.now
+        await environment.connect(to: bookmark)
+        let elapsed = start.duration(to: .now)
+        XCTAssertEqual(environment.activeServer?.baseURL, remote.url)
+        XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(500))
+        XCTAssertLessThan(elapsed, .seconds(3))
     }
 
     private static func stubResponse(

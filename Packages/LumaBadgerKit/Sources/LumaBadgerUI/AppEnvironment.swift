@@ -480,7 +480,10 @@ public final class AppEnvironment {
                 }
                 connectionState = .connecting(pending[0].url)
 
-                let race = await raceConnections(to: pending, on: bookmark, token: token)
+                let race = await raceConnections(
+                    to: pending, on: bookmark, token: token,
+                    preferredEndpointID: preferredEndpointID
+                )
                 for endpoint in race.failedEndpoints {
                     bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
                 }
@@ -674,13 +677,11 @@ public final class AppEnvironment {
         await connect(to: bookmark)
     }
 
-    /// Probes each candidate concurrently but honors their priority order: a
-    /// faster lower-priority success is only used once every higher-priority
-    /// address has failed.
     private func raceConnections(
         to endpoints: [ServerEndpoint],
         on bookmark: ServerBookmark,
-        token: String?
+        token: String?,
+        preferredEndpointID: UUID?
     ) async -> ConnectionRaceOutcome {
         guard !endpoints.isEmpty else {
             return ConnectionRaceOutcome(
@@ -690,12 +691,21 @@ public final class AppEnvironment {
         }
 
         var outcomes: [Int: ConnectionAttemptResult] = [:]
-        var failedEndpoints: [ServerEndpoint] = []
-
+        let preferred = ConnectionPreference.index(
+            in: endpoints, context: selectionContext(for: bookmark), explicit: preferredEndpointID
+        )
+        var preference = ConnectionPreference(preferred: preferred)
+        let deadline = ContinuousClock.now + .milliseconds(500)
         let winner: ConnectionAttemptResult? = await withTaskGroup(
-            of: (Int, ConnectionAttemptResult).self,
+            of: (Int, ConnectionAttemptResult)?.self,
             returning: ConnectionAttemptResult?.self
         ) { group in
+            if preferred != nil && endpoints.count > 1 {
+                group.addTask {
+                    try? await Task.sleep(until: deadline, clock: .continuous)
+                    return nil
+                }
+            }
             for (index, endpoint) in endpoints.enumerated() {
                 group.addTask { [weak self] in
                     guard let self else {
@@ -710,36 +720,36 @@ public final class AppEnvironment {
                 }
             }
 
-            while let (index, result) = await group.next() {
-                outcomes[index] = result
-
-                for candidateIndex in endpoints.indices {
-                    guard let candidate = outcomes[candidateIndex] else { break }
-                    if case .success = candidate {
-                        group.cancelAll()
-                        failedEndpoints = outcomes
-                            .filter { $0.key != candidateIndex }
-                            .compactMap { key, value in
-                                if case .success = value { return nil }
-                                return endpoints[key]
-                            }
-                        return candidate
+            defer { group.cancelAll() }
+            while let event = await group.next() {
+                guard !Task.isCancelled else { return nil }
+                let selected: Int?
+                if let (index, result) = event {
+                    outcomes[index] = result
+                    if case .success = result {
+                        selected = preference.succeeded(index)
+                    } else {
+                        selected = preference.failed(index)
                     }
+                } else {
+                    selected = preference.expired()
                 }
+                if let selected { return outcomes[selected] }
+                if outcomes.count == endpoints.count { break }
             }
             return nil
-        }
-
-        if let winner {
-            return ConnectionRaceOutcome(result: winner, failedEndpoints: failedEndpoints)
         }
 
         let resolved = endpoints.indices.compactMap { index in
             outcomes[index].map { (endpoints[index], $0) }
         }
-        failedEndpoints = resolved.compactMap { endpoint, result in
+        let failedEndpoints: [ServerEndpoint] = resolved.compactMap { endpoint, result in
             if case .success = result { return nil }
             return endpoint
+        }
+
+        if let winner {
+            return ConnectionRaceOutcome(result: winner, failedEndpoints: failedEndpoints)
         }
 
         let unsupported = resolved.first { _, result in
