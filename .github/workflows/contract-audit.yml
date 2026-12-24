@@ -2,19 +2,8 @@ name: contract-audit
 
 on:
   pull_request:
-    paths:
-      - "contracts/**"
-      - "scripts/contract_audit.rb"
-      - ".github/workflows/contract-audit.yml"
   push:
-    branches:
-      - master
-    tags:
-      - "v*"
-    paths:
-      - "contracts/**"
-      - "scripts/contract_audit.rb"
-      - ".github/workflows/contract-audit.yml"
+    branches: [master]
 
 permissions:
   contents: read
