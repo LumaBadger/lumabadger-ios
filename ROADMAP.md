@@ -332,13 +332,22 @@ The remaining steps cover distribution and the stable release.
 
 ## 11. P2 — After v1.0
 
-### v1.1.0 — Browse grid view
+### v1.1.0 — Browse grid view and watched status
 
 - [ ] Add a List/Grid selector to the Browse toolbar. Default to List and
       remember the selected layout across launches.
 - [ ] Adapt the grid to iPhone and iPad widths, including Split View. Keep the
       existing media sections, playback progress, unplayed indicators and
       download actions available in both layouts.
+- [ ] Swipe right on an unplayed or in-progress video to mark it as Watched,
+      or on a watched video to mark it as Unwatched. Keep swipe left for
+      downloads. Offer the same actions in List and Grid context menus.
+- [ ] Coordinate explicit watched status updates with the server. Marking a
+      video as Watched clears its resume position. Marking it as Unwatched
+      restores the Unplayed indicator. Verify both changes survive relaunch
+      without sending fabricated playback progress.
+
+### Release automation
 
 Not v1.0 blockers; do not delay TestFlight for these.
 
