@@ -9,7 +9,7 @@
 - Verify public access to [privacy](https://lumabadger.org/privacy/)
   and [support](https://lumabadger.org/support/)
   after the server repository deploys GitHub Pages from `master`. Confirm
-  the support mailbox receives mail before submitting the app.
+  all three contact addresses receive mail before submitting the app.
 - Recheck branch protections and Actions after transfer. Test fresh discovery,
   pairing and downloads on a device. The unsigned tag build requires a separate
   signed archive for TestFlight.
@@ -123,4 +123,4 @@ PIN validity for review and include a contact for replacement access.
 > created. Add a server manually using [HTTPS demo URL] and pair with [PIN].
 > Browse the sample library, play video and audio, open an image and download
 > a clip for offline playback. Both tips are optional one-time purchases.
-> Every feature works without payment. Contact [review support] for access.
+> Every feature works without payment. Email support@lumabadger.org for access.
