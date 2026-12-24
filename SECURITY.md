@@ -3,7 +3,7 @@
 ## Supported Versions
 
 During release testing, security fixes target the active 1.0 candidate,
-currently `1.0.0-rc.1`. Each new candidate supersedes the previous one.
+currently `1.0.0-rc.2`. Each new candidate supersedes the previous one.
 After 1.0.0 ships, fixes target the latest stable 1.0.x release. Earlier
 development releases, including 0.9.0, are unsupported.
 

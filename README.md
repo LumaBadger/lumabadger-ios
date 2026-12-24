@@ -4,9 +4,10 @@
 
 Settings → About shows LumaBadger Player. The Home Screen label is LumaBadger.
 
-LumaBadger Player requires a fresh installation. Pair with
+For a new installation, pair with
 [LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
-The player leaves OpenVideo data untouched. Download media again in the new app.
+RC1 users can keep their saved servers. When migrating from OpenVideo,
+install LumaBadger separately and download media again.
 
 [![iOS CI](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/ci.yml)
 [![Contract audit](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/contract-audit.yml/badge.svg?branch=master)](https://github.com/LumaBadger/lumabadger-ios/actions/workflows/contract-audit.yml)
@@ -181,6 +182,7 @@ TabView
 - **Saved addresses:** A paired server stores its Bonjour service identity, all resolved LAN addresses, and user-added manual addresses. The v1.0 connection contract adds authenticated `GET /api/v1/server/endpoints` results to that candidate set. Bonjour TXT carries only `server_id`, `version`, and `requires_auth`; it does not advertise endpoint URLs. The active address is the one used for the current connection; `baseURL` remains the persisted compatibility field.
 - **Context-aware ordering:** `NWPathMonitor` provides the current network context. On a local network, recent successful Bonjour/LAN addresses are preferred; on a non-local or expensive path, external and manual addresses are preferred. Recently failed addresses move to the back, but the client still tries every candidate.
 - **Concurrent probes:** Probe saved addresses concurrently. Give the explicitly selected address or, on a local network, the highest-ranked Bonjour or LAN address up to 500 ms from probe launch to succeed. If it fails or the window expires, use the first verified success. Without a preferred address, accept the first verified success immediately. Concurrent connection requests for the same server share one attempt; switching servers cancels the old attempt and discards its late results.
+- **Connection checks:** Each identity and authenticated source check has a four-second request timeout and a six-second resource limit. The 500 ms preference window only affects which verified result wins. Address discovery continues after connection.
 - **Identity before token:** Before sending the saved pairing token to any address, the client probes the server's unauthenticated server-info payload and compares its stable `serverId`. A mismatch rejects that candidate. A `401` from the paired API marks the server as needing re-pairing; the client never silently downgrades HTTPS to HTTP.
 - **Pairing identity check:** `POST /api/v1/auth/pair` reports the issuing server's `server_id` (contract v11.3.0). The client compares it with the identity the same address reports through unauthenticated `GET /api/v1/server/info` and rejects a pairing whose identities conflict, then stores the resolved identity with the saved server. A missing identity on either side is not a conflict, and a previously stored identity never blocks re-pairing after a server identity change.
 - **Refresh without polling:** When the app becomes active, the network path changes, or a connection attempt fails, the client re-resolves the saved Bonjour service and merges any new LAN addresses whose `serverId` matches. It does not run arbitrary periodic background polling; iOS does not guarantee it.

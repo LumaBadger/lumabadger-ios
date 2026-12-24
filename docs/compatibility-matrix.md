@@ -1,6 +1,19 @@
 # LumaBadger Player — Client/Server Compatibility Matrix
 
-Last updated: 2026-12-22
+Last updated: 2026-12-24
+
+### RC2 verification
+
+Player `1.0.0-rc.2` and Server `1.0.0rc2` retain the RC1 wire contract.
+The OpenAPI and TypeScript files match byte for byte. The contract audit
+and local test suites passed. End-to-end playback and network switching on
+physical devices are still pending.
+
+For a paired bookmark, the Player checks server identity before requesting
+sources with the saved token. A timeout, server error or invalid source list
+fails that address. A successful empty list is valid. A 401 with no working
+alternative requires re-pairing. Optional address discovery runs after
+connection and cannot overwrite a later server switch.
 
 This matrix describes what the LumaBadger iOS client supports from a LumaBadger Server, which server capabilities each feature depends on, and how the client degrades when a server is older or missing a capability.
 

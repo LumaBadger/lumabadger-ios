@@ -1,6 +1,6 @@
 # iOS release checklist
 
-## Maintainer tasks before RC1
+## Maintainer tasks before RC2
 
 - Register `org.lumabadger.player` with team `5Y7M2F6HK3`. Confirm availability of
   LumaBadger Player in App Store Connect and select the new identifier before upload.
@@ -25,13 +25,17 @@ before requiring both checks and pull requests on `master`. The separate
 because the main Swift job runs the audit on every PR. Restrict `v*` creation
 to maintainers and prohibit tag deletion and movement.
 
-## RC1 handoff
+## RC2 handoff
+
+Check the [device QA list](../ROADMAP.md#8-p1-release-qa) with a paired RC1
+upgrade and a fresh install. Confirm the deployed support and privacy pages
+open from Settings → About before distributing the candidate.
 
 Review the [candidate notes](../CHANGELOG.md) and check each PR commit for
-DCO sign-off before merging `release/1.0.0-rc.1` into `master`. Preserve
+DCO sign-off before merging `release/1.0.0-rc.2` into `master`. Preserve
 sign-off on the merge result. Wait for green CI on the merged commit and
 confirm the matching server candidate installs from PyPI. Record both SHAs
-and tag the tested iOS commit on `master` as `v1.0.0-rc.1`. Verify the
+and tag the tested iOS commit on `master` as `v1.0.0-rc.2`. Verify the
 unsigned device build reports version `1.0.0` and the expected build number.
 
 ## Unsigned tags
@@ -56,7 +60,7 @@ mode and verify that the full GRDB copyright and MIT terms are readable.
 | Example | Marketing version | Intended audience |
 | --- | --- | --- |
 | v1.0.0-beta.1 | 1.0.0 | Internal testing |
-| v1.0.0-rc.1 | 1.0.0 | Candidate testing |
+| v1.0.0-rc.2 | 1.0.0 | Candidate testing |
 | v1.0.0 | 1.0.0 | App Review after testing |
 
 The build number is the run number of `.github/workflows/release.yml` plus
