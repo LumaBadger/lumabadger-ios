@@ -1,16 +1,16 @@
 # LumaBadger iOS Release Roadmap
 
-LumaBadger Player requires a fresh installation. Pair with
+When migrating from OpenVideo, install LumaBadger Player separately and pair with
 [LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
-The player leaves OpenVideo data untouched. Download media again in the new app.
+RC1 users can keep their pairings and downloads.
 
 This document tracks the work needed to ship the LumaBadger iOS client through TestFlight and the App Store. It is intentionally lightweight: trunk-based development, tag-driven releases, and a manual App Store submission boundary.
 
 **Release priorities** — P0 blocks the candidate or its distribution. P1 must pass before public v1.0. P2 is deferred until after release. Start with the two download blockers in §1 while signing and CI work proceed in parallel.
 
-**RC1 review, 2026-12-22** — All 235 Swift tests, the v11.5.1 contract audit,
-workflow lint and unsigned simulator and device builds passed locally.
-Hosted checks, physical-device playback and distribution signing remain open.
+**RC2 review, 2026-12-24** — All 246 Swift tests, the v11.5.1 contract
+audit, version checks, Simulator build and unsigned Release device build
+passed locally. Hosted checks, physical-device playback and signing remain open.
 
 ---
 
@@ -20,7 +20,7 @@ Hosted checks, physical-device playback and distribution signing remain open.
 - **Branching:** Trunk-based development; short-lived feature branches; no permanent `develop` branch.
 - **Default branch:** `master`.
 - **Tagging:** Annotated SemVer tags (`v1.2.3`); the tag is the release source of truth.
-- **Release boundary:** RC1 builds an unsigned app. TestFlight signing and upload are separate milestones. App Store submission remains manual.
+- **Release boundary:** RC2 builds an unsigned app. TestFlight signing and upload are separate milestones. App Store submission remains manual.
 - **Artifact rule:** Build once, test that build, and promote the same build to App Store review. Do not rebuild between TestFlight and submission.
 - **Scope rule:** Avoid GitFlow, `fastlane match`, semantic-release, and a full UI-test matrix unless a concrete need appears.
 - **Server compatibility rule:** Gate features on `capability_version` plus advertised capability flags, never on the server package version. See §1.
@@ -144,7 +144,8 @@ Confirmed with the server (2026-12-15):
 
 ### Convert-and-download
 
-- [ ] Refresh the published compatibility matrix for the tested release pair. Verify explicit download quality requires job support and the rendition flag, including loss and recovery of readiness.
+- [x] Update the compatibility matrix with RC2 contract and local test results.
+- [ ] Verify on devices that explicit download quality requires job support and the rendition flag, including loss and recovery of readiness.
 
 ---
 
@@ -200,7 +201,7 @@ xcodebuild archive \
 - [x] Audit for required-reason APIs such as `UserDefaults`, file timestamps, and disk-space checks.
 - [x] Set `ITSAppUsesNonExemptEncryption` to `NO` if only standard HTTPS is used.
 - [x] Audit third-party dependencies (for example GRDB) for privacy manifests.
-- [ ] Publish the prepared [privacy policy](docs/privacy.md) and [support page](docs/support.md).
+- [ ] Verify public access to the [privacy policy](https://lumabadger.org/privacy/) and [support page](https://lumabadger.org/support/).
 - [ ] Complete App Store privacy nutrition labels.
 
 ---
@@ -224,7 +225,8 @@ xcodebuild archive \
 - [ ] Add localized one-time tip descriptions and review screenshots.
 - [x] Restrict TipStore to consumables and provide `LumaBadger.storekit`.
 - [ ] Confirm the products are created by the intended App Store Connect owner before uploading the first build.
-- [ ] Prepare required iPhone and iPad screenshots.
+- [x] Prepare iPhone and iPad marketing screenshots.
+- [ ] Verify both sets in the intended App Store Connect display slots.
 - [ ] Write the description, keywords, category, age rating, copyright, support URL, and privacy policy URL.
 - [ ] Set App Store availability to the United States only for v1.0.
 - [ ] Enable “Designed for iPad” availability on Apple Silicon Macs in App Store Connect.
@@ -278,6 +280,11 @@ remain separate external release work. The table describes the intended distribu
       embedded and sidecar subtitles, long videos and corrupt files.
       Confirm actionable errors and recovery without restarting the app.
 - [ ] Verify the functional matrix:
+  - [ ] Switch servers from the Browse root and a nested folder. Try rapid
+        selections, an unreachable server and Done during connection. Confirm
+        the switcher stays dismissed and the correct folder trail is restored.
+  - [ ] Switch Wi-Fi to cellular during a connection and foreground the app
+        while changing servers. Verify a late refresh cannot restore the old server.
   - [ ] Bonjour discovery, pairing, manual host/port, reconnect after network change.
   - [ ] Direct play and HLS video, portrait/landscape/square, subtitles, and audio-only playback.
   - [ ] Background audio, Lock Screen controls, interruptions, headphone disconnect.
@@ -297,7 +304,7 @@ remain separate external release work. The table describes the intended distribu
 
 ## 9. First Release Sequence
 
-Merge the RC preparation PR into `master` and follow the [RC1 handoff](docs/release.md#rc1-handoff).
+Merge the RC preparation PR into `master` and follow the [RC2 handoff](docs/release.md#rc2-handoff).
 The remaining steps cover distribution and the stable release.
 
 1. Resolve the remaining §0 inputs: demo server owner/credentials and App Store Connect product creator.
@@ -331,6 +338,23 @@ The remaining steps cover distribution and the stable release.
 ---
 
 ## 11. P2 — After v1.0
+
+### v1.1.0 — Browse grid view and watched status
+
+- [ ] Add a List/Grid selector to the Browse toolbar. Default to List and
+      remember the selected layout across launches.
+- [ ] Adapt the grid to iPhone and iPad widths, including Split View. Keep the
+      existing media sections, playback progress, unplayed indicators and
+      download actions available in both layouts.
+- [ ] Swipe right on an unplayed or in-progress video to mark it as Watched,
+      or on a watched video to mark it as Unwatched. Keep swipe left for
+      downloads. Offer the same actions in List and Grid context menus.
+- [ ] Coordinate explicit watched status updates with the server. Marking a
+      video as Watched clears its resume position. Marking it as Unwatched
+      restores the Unplayed indicator. Verify both changes survive relaunch
+      without sending fabricated playback progress.
+
+### Release automation
 
 Not v1.0 blockers; do not delay TestFlight for these.
 

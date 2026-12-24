@@ -224,7 +224,7 @@ public struct SettingsTabView: View {
                     }
                 }
 
-                Section("Support") {
+                Section("Support LumaBadger") {
                     Button {
                         showingTips = true
                     } label: {
@@ -239,6 +239,8 @@ public struct SettingsTabView: View {
                     LabeledContent("App", value: LumaBadgerUIInfo.appName)
                     LabeledContent("Version", value: LumaBadgerUIInfo.versionDisplay)
                     LabeledContent("License", value: "Apache 2.0")
+                    Link("Privacy Policy", destination: LumaBadgerUIInfo.privacyPolicyURL)
+                    Link("Support", destination: LumaBadgerUIInfo.supportURL)
                     NavigationLink("Third-Party Licenses") {
                         ThirdPartyLicensesView()
                     }

@@ -1,10 +1,17 @@
 import XCTest
-import LumaBadgerUI
+@testable import LumaBadgerUI
 
 final class BrandConfigurationTests: XCTestCase {
     private var root: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../..")
+    }
+
+    func testAboutLinksMatchReleaseChecklist() throws {
+        let checklist = try String(contentsOf: root.appendingPathComponent("docs/release.md"), encoding: .utf8)
+        for url in [LumaBadgerUIInfo.privacyPolicyURL, LumaBadgerUIInfo.supportURL] {
+            XCTAssertTrue(checklist.contains("(\(url.absoluteString))"))
+        }
     }
 
     func testLocalTipsMatchOneTimeProducts() throws {

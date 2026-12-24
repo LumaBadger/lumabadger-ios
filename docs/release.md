@@ -1,14 +1,15 @@
 # iOS release checklist
 
-## Maintainer tasks before RC1
+## Maintainer tasks before RC2
 
 - Register `org.lumabadger.player` with team `5Y7M2F6HK3`. Confirm availability of
   LumaBadger Player in App Store Connect and select the new identifier before upload.
 - Configure Buy a Coffee (`lumabadger.tip.coffee`, US $9.99) and Year of Coffee
   (`lumabadger.tip.annual`, US $99) as consumables. Test both in the sandbox.
-- Verify public access to [privacy](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/privacy.md)
-  and [support](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/support.md)
-  after merging to master and restoring public visibility.
+- Verify public access to [privacy](https://lumabadger.org/privacy/)
+  and [support](https://lumabadger.org/support/)
+  after the server repository deploys GitHub Pages from `master`. Confirm
+  all three contact addresses receive mail before submitting the app.
 - Recheck branch protections and Actions after transfer. Test fresh discovery,
   pairing and downloads on a device. The unsigned tag build requires a separate
   signed archive for TestFlight.
@@ -24,13 +25,18 @@ before requiring both checks and pull requests on `master`. The separate
 because the main Swift job runs the audit on every PR. Restrict `v*` creation
 to maintainers and prohibit tag deletion and movement.
 
-## RC1 handoff
+## RC2 handoff
 
-Review the [candidate notes](../CHANGELOG.md) and check each PR commit for
-DCO sign-off before merging `release/1.0.0-rc.1` into `master`. Preserve
-sign-off on the merge result. Wait for green CI on the merged commit and
+Check the [device QA list](../ROADMAP.md#8-p1-release-qa) with a paired RC1
+upgrade and a fresh install. Confirm the deployed support and privacy pages
+open from Settings → About before distributing the candidate.
+
+Review the [candidate notes](../CHANGELOG.md) and check new commits against
+the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin-dco).
+Existing RC2 history is exempt. Preserve sign-offs when merging
+`release/1.0.0-rc.2` into `master`. Wait for green CI on the merged commit and
 confirm the matching server candidate installs from PyPI. Record both SHAs
-and tag the tested iOS commit on `master` as `v1.0.0-rc.1`. Verify the
+and tag the tested iOS commit on `master` as `v1.0.0-rc.2`. Verify the
 unsigned device build reports version `1.0.0` and the expected build number.
 
 ## Unsigned tags
@@ -43,13 +49,19 @@ or upload in this workflow. Project version values are local defaults.
 The release workflow compares the bundled `THIRD_PARTY_NOTICES.md` with the
 [repository copy](../THIRD_PARTY_NOTICES.md). Keep dependency notices above
 the “Updating This File” heading, where the app stops displaying the document.
+
+Before pairing a server, open **Settings → About → Privacy Policy** and
+**Settings → About → Support**. Verify both pages are readable and the
+support contact opens a draft addressed to the correct recipient. Check the
+public URLs in App Store Connect from a signed-out browser.
+
 During device QA, open **Settings → About → Third-Party Licenses** in airplane
 mode and verify that the full GRDB copyright and MIT terms are readable.
 
 | Example | Marketing version | Intended audience |
 | --- | --- | --- |
 | v1.0.0-beta.1 | 1.0.0 | Internal testing |
-| v1.0.0-rc.1 | 1.0.0 | Candidate testing |
+| v1.0.0-rc.2 | 1.0.0 | Candidate testing |
 | v1.0.0 | 1.0.0 | App Review after testing |
 
 The build number is the run number of `.github/workflows/release.yml` plus
@@ -116,4 +128,4 @@ PIN validity for review and include a contact for replacement access.
 > created. Add a server manually using [HTTPS demo URL] and pair with [PIN].
 > Browse the sample library, play video and audio, open an image and download
 > a clip for offline playback. Both tips are optional one-time purchases.
-> Every feature works without payment. Contact [review support] for access.
+> Every feature works without payment. Email support@lumabadger.org for access.

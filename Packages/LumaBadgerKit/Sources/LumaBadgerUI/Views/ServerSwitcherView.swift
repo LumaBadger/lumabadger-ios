@@ -5,14 +5,14 @@ import LumaBadgerCore
 /// Compact connection header with a server switcher menu.
 public struct ConnectionStatusHeader: View {
     @Environment(AppEnvironment.self) private var app
-    @State private var showingSwitcher = false
+    let openSwitcher: () -> Void
 
-    public init() {}
+    public init(openSwitcher: @escaping () -> Void) {
+        self.openSwitcher = openSwitcher
+    }
 
     public var body: some View {
-        Button {
-            showingSwitcher = true
-        } label: {
+        Button(action: openSwitcher) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(isConnected ? Color.green : Color.orange)
@@ -30,9 +30,6 @@ public struct ConnectionStatusHeader: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Server: \(app.activeServer?.name ?? "none"). Tap to switch.")
-        .sheet(isPresented: $showingSwitcher) {
-            ServerSwitcherView()
-        }
     }
 
     private var isConnected: Bool {
@@ -43,10 +40,13 @@ public struct ConnectionStatusHeader: View {
 
 public struct ServerSwitcherView: View {
     @Environment(AppEnvironment.self) private var app
-    @Environment(\.dismiss) private var dismiss
+    @Binding private var isPresented: Bool
+    @State private var selection: ServerBookmark?
     @State private var showingManualEntry = false
 
-    public init() {}
+    public init(isPresented: Binding<Bool>) {
+        _isPresented = isPresented
+    }
 
     public var body: some View {
         NavigationStack {
@@ -58,14 +58,16 @@ public struct ServerSwitcherView: View {
                     }
                     ForEach(app.savedBookmarks) { bookmark in
                         Button {
-                            Task {
-                                await app.connect(to: bookmark)
-                                if app.isConnected { dismiss() }
-                            }
+                            guard selection == nil else { return }
+                            selection = bookmark
                         } label: {
                             HStack {
-                                Image(systemName: app.activeServer?.id == bookmark.id ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(app.activeServer?.id == bookmark.id ? Color.accentColor : .secondary)
+                                if selection?.id == bookmark.id {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: app.activeServer?.id == bookmark.id ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(app.activeServer?.id == bookmark.id ? Color.accentColor : .secondary)
+                                }
                                 VStack(alignment: .leading) {
                                     Text(bookmark.name)
                                         .foregroundStyle(.primary)
@@ -79,7 +81,7 @@ public struct ServerSwitcherView: View {
                         if app.isConnected, app.activeServer?.id == bookmark.id {
                             Button("Disconnect", role: .destructive) {
                                 app.disconnect()
-                                dismiss()
+                                isPresented = false
                             }
                         }
                     }
@@ -93,18 +95,30 @@ public struct ServerSwitcherView: View {
                     }
                 }
 
-                if let banner = app.banner {
+                if case .unsupportedServer(let message) = app.connectionState {
+                    Section { Text(message).foregroundStyle(.orange) }
+                } else if let banner = app.banner {
                     Section {
                         Text(banner)
                             .foregroundStyle(.orange)
                     }
                 }
             }
+            .disabled(selection != nil)
+            .task(id: selection?.id) {
+                guard let selection else { return }
+                await app.connect(to: selection)
+                guard !Task.isCancelled, isPresented else { return }
+                self.selection = nil
+                if case .connected(let server) = app.connectionState, server.id == selection.id {
+                    isPresented = false
+                }
+            }
             .navigationTitle("Servers")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { isPresented = false }
                 }
             }
             .sheet(isPresented: $showingManualEntry) {

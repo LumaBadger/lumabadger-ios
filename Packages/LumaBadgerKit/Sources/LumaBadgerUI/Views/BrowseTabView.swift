@@ -6,6 +6,8 @@ public struct BrowseTabView: View {
     @Environment(AppEnvironment.self) private var app
     @State private var path: [BrowseLocation] = []
 
+    @State private var showingSwitcher = false
+
     public init() {}
 
     public var body: some View {
@@ -30,10 +32,15 @@ public struct BrowseTabView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     if app.isConnected {
-                        ConnectionStatusHeader()
+                        ConnectionStatusHeader { showingSwitcher = true }
                     }
                 }
             }
+        }
+        // The toolbar header disappears while connecting and the browser changes
+        // identity on success. Keep the presentation alive across both changes.
+        .sheet(isPresented: $showingSwitcher) {
+            ServerSwitcherView(isPresented: $showingSwitcher)
         }
         .onChange(of: app.activeServer?.id, initial: true) { _, serverID in
             restorePath(for: serverID)

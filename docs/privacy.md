@@ -1,25 +1,5 @@
-# LumaBadger privacy
+# LumaBadger Player Privacy Policy
 
-LumaBadger Player requires a fresh installation. Pair with
-[LumaBadger Server](https://github.com/LumaBadger/lumabadger-server) using a new PIN.
-The player leaves OpenVideo data untouched. Download media again in the new app.
+[Open LumaBadger Player Privacy Policy](https://lumabadger.org/privacy/)
 
-LumaBadger connects to the media server you choose. The app developer does
-not collect app usage, analytics, identifiers, media or purchase data through
-the app and does not track you.
-
-Pairing sends a device name to your server. Browsing, streaming, transfers
-and playback progress involve requests to that server. The server operator
-can see requests and maintains per-device history and conversion jobs.
-Only connect to servers you trust. Use HTTPS for remote connections.
-
-The app stores pairing credentials in Keychain and keeps saved servers,
-preferences, cached images and offline files on your device. It reads local
-file metadata to manage its cache and available disk space to display free
-storage and check download capacity. You can remove downloads and clear cached
-data separately. Clear history while connected to the relevant server.
-
-Local network access enables discovery. Saving an image to Photos requires
-your permission. Apple handles voluntary purchases through StoreKit.
-
-For questions or concerns, see [Support](support.md).
+For privacy questions or concerns, email [privacy@lumabadger.org](mailto:privacy@lumabadger.org).

@@ -4,6 +4,9 @@ public enum LumaBadgerUIInfo {
     /// Settings shows the full product name. The Home Screen uses CFBundleDisplayName.
     public static let appName = "LumaBadger Player"
 
+    static let privacyPolicyURL = URL(string: "https://lumabadger.org/privacy/")!
+    static let supportURL = URL(string: "https://lumabadger.org/support/")!
+
     public static var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }

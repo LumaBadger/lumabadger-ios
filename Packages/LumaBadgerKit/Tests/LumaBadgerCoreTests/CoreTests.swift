@@ -271,6 +271,15 @@ final class ServerEndpointSelectionTests: XCTestCase {
         XCTAssertEqual(ordered.map(\.kind), [.external, .bonjour, .lan])
     }
 
+    func testFailureOverridesPriorSuccessUntilRecovery() {
+        var candidate = lan
+        candidate.lastSucceededAt = Date(timeIntervalSince1970: 10)
+        candidate.lastFailedAt = Date(timeIntervalSince1970: 20)
+        XCTAssertEqual(ServerEndpointSelection.ordered([candidate, external], context: .localNetwork).first, external)
+        candidate.lastSucceededAt = Date(timeIntervalSince1970: 30)
+        XCTAssertEqual(ServerEndpointSelection.ordered([candidate, external], context: .localNetwork).first, candidate)
+    }
+
     func testMostRecentSuccessIsTriedFirst() {
         var older = lan
         older.lastSucceededAt = Date(timeIntervalSince1970: 100)
