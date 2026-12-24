@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Run GitHub workflows on Ubuntu. Use `scripts/verify.sh` for local checks
+  and `scripts/verify-release.sh` for macOS release verification.
+
 ## [1.0.0-rc.2] - 2026-12-24
 
 ### Fixed

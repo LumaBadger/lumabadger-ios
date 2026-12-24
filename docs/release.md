@@ -11,19 +11,21 @@
   after the server repository deploys GitHub Pages from `master`. Confirm
   all three contact addresses receive mail before submitting the app.
 - Recheck branch protections and Actions after transfer. Test fresh discovery,
-  pairing and downloads on a device. The unsigned tag build requires a separate
+  pairing and downloads on a device. The local unsigned build requires a separate
   signed archive for TestFlight.
 
 ## Local checks and hosted CI
 
-Run the commands in [CONTRIBUTING.md](../CONTRIBUTING.md) and
-`bash scripts/test_release_version.sh`. GitHub CI uses Xcode 26.6 on
-[macos-26](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md).
-Verify **Workflow lint** and **Swift tests and simulator build** on GitHub
-before requiring both checks and pull requests on `master`. The separate
-**Audit contract coverage** workflow has path filters. Keep it optional
-because the main Swift job runs the audit on every PR. Restrict `v*` creation
-to maintainers and prohibit tag deletion and movement.
+Run `./scripts/verify.sh` on a Mac before merging. Record the tested commit,
+Xcode version and result in the PR. The script runs the contract audit,
+release version tests, Swift package tests and an unsigned simulator build.
+Set `LUMABADGER_DERIVED_DATA` to override the reusable Xcode build directory.
+
+On GitHub, require **Workflow lint**, **Release version tests** and
+**Audit contract coverage** once they pass on Ubuntu. Remove the retired
+**Swift tests and simulator build** requirement. The local builds have no
+GitHub check status. Restrict `v*` creation to maintainers and prohibit
+tag deletion and movement.
 
 ## RC2 handoff
 
@@ -39,14 +41,25 @@ confirm the matching server candidate installs from PyPI. Record both SHAs
 and tag the tested iOS commit on `master` as `v1.0.0-rc.2`. Verify the
 unsigned device build reports version `1.0.0` and the expected build number.
 
-## Unsigned tags
+## Unsigned release verification
 
-Create annotated tags on tested commits merged to `master`. The
-`iOS Release` workflow checks ancestry, tests the package and builds an
-unsigned Release configuration for a generic iOS device. There is no signing
-or upload in this workflow. Project version values are local defaults.
+Before tagging, run the following on a clean checkout of the intended
+`master` commit. Supply the proposed tag and expected **workflow run number**
+for `iOS Release`. For example, run 3 verifies build 1003.
 
-The release workflow compares the bundled `THIRD_PARTY_NOTICES.md` with the
+```bash
+./scripts/verify-release.sh v1.0.0-rc.3 3
+```
+
+This repeats development checks and builds an unsigned Release app for
+a generic device. It verifies the bundle version, identity, Bonjour service,
+privacy manifest and notices. Record the SHA and result before creating
+an annotated tag. The Ubuntu tag workflow validates ancestry, tag format
+and contracts and reports the actual version and build in its summary.
+If the run number differs, repeat local verification with the actual number
+on the tagged commit before signing. Neither step signs or uploads an app.
+
+The local release script compares the bundled `THIRD_PARTY_NOTICES.md` with the
 [repository copy](../THIRD_PARTY_NOTICES.md). Keep dependency notices above
 the “Updating This File” heading, where the app stops displaying the document.
 
@@ -85,8 +98,8 @@ uploads. Stop if it is greater than or equal to the proposed number.
    checking capacity before downloads. Reassess the
    [export declaration](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)
    when dependencies or encryption change.
-3. Before enabling distribution, add an approved signing step in the same
-   workflow. Import the certificate into a temporary keychain, install the
+3. For future automated distribution, use a separate approved macOS
+   signing environment. Import the certificate into a temporary keychain, install the
    matching profile and archive with the validated version and build.
    Export using `app-store-connect`. Fail if credentials are missing.
    Upload only the signed build to the intended TestFlight group. Remove

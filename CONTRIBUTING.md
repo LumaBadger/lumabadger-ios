@@ -42,35 +42,13 @@ Requirements:
 - macOS with Xcode 16 or later (Swift 6 toolchain, iOS 17 SDK)
 - The repository checked out at the root
 
-The Swift package lives in `Packages/LumaBadgerKit`. SwiftPM needs the sandbox
-disabled for this toolchain:
+Run `./scripts/verify.sh` from the repository root on a Mac. It checks the
+contract and release versions, runs the LumaBadgerKit tests and compiles
+the app for the iOS simulator. Ubuntu CI checks the workflows, contract
+and release version rules on every PR and push to master.
 
-```bash
-cd Packages/LumaBadgerKit
-swift test --disable-sandbox
-```
-
-Build the package for the iOS simulator:
-
-```bash
-SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-swift build --disable-sandbox \
-  --triple arm64-apple-ios17.0-simulator \
-  -Xswiftc -sdk -Xswiftc "$SDK" \
-  -Xcc -isysroot -Xcc "$SDK"
-```
-
-Build the app itself with Xcode or:
-
-```bash
-xcodebuild -project LumaBadger.xcodeproj -scheme LumaBadger \
-  -destination 'generic/platform=iOS Simulator' \
-  CODE_SIGNING_ALLOWED=NO build
-```
-
-For unsigned tag builds, version rules, hotfixes and the external signing
-checklist, see [Release setup](docs/release.md). Run
-`bash scripts/test_release_version.sh` from the repository root.
+For local unsigned device builds, version rules, hotfixes and the external
+signing checklist, see [Release setup](docs/release.md).
 
 ## Before You Open a Pull Request
 

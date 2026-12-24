@@ -152,12 +152,12 @@ Confirmed with the server (2026-12-15):
 ## 2. P0 — CI and Release Gate
 
 [Release setup](docs/release.md) covers hosted settings, versioning and signing.
-Local unsigned simulator and device builds passed with Xcode 27.3. Confirm
-the hosted Xcode 26.6 job on macos-26 before requiring the check.
+Local unsigned simulator and device builds passed with Xcode 27.3. Record
+local verification alongside Ubuntu CI results.
 
 - [x] Add `.github/workflows/ci.yml`.
-- [x] Pin the macOS runner image and Xcode version.
-- [x] Run `swift test --disable-sandbox` in `Packages/LumaBadgerKit`.
+- [x] Move Apple builds to local verification and hosted workflows to Ubuntu.
+- [x] Run `swift test --disable-automatic-resolution` in `Packages/LumaBadgerKit`.
 - [x] Build for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
 - [x] Cancel superseded runs with workflow `concurrency`.
 - [x] Pin workflow actions, add workflow lint and configure weekly Dependabot
@@ -247,7 +247,7 @@ xcodebuild archive \
 
 ## 7. P1 — TestFlight Release Workflow
 
-Tags currently build unsigned binaries only. Signing, uploads and promotion
+Tags validate release identity. Local verification builds unsigned binaries. Signing, uploads and promotion
 remain separate external release work. The table describes the intended distribution.
 
 | Git tag | TestFlight destination | App Store submission |
@@ -309,7 +309,7 @@ The remaining steps cover distribution and the stable release.
 
 1. Resolve the remaining §0 inputs: demo server owner/credentials and App Store Connect product creator.
 2. Close the §1 server-compatibility gaps and land the regression tests.
-3. Verify hosted CI from a clean checkout and require both PR checks.
+3. Verify hosted CI from a clean checkout and require all three PR checks.
 4. Verify the bundled privacy manifest and encryption declaration. Publish privacy and support URLs.
 5. Create the App Store Connect record, IAPs, signing assets, and CI secrets.
 6. Prepare the demo server, screenshots, metadata, and review notes.
