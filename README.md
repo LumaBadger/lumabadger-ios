@@ -210,7 +210,7 @@ When `contracts/openapi.yaml` changes, read the changelog, re-run the gap audit,
 
 - **License:** The source is licensed under the [Apache License 2.0](LICENSE). The [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) list attribution, including GRDB.swift (MIT). Read the bundled notices offline in **Settings → About → Third-Party Licenses**.
 - **Trademarks:** Apache-2.0 covers the code and original artwork. Avoid implying endorsement. See [TRADEMARK.md](TRADEMARK.md).
-- **Contributing:** Contributions are accepted under the inbound Apache-2.0 license and require a Developer Certificate of Origin sign-off (`git commit -s`). See [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Contributing:** New contributions require a DCO sign-off (`git commit -s`). See the [contributing guide](CONTRIBUTING.md) for the existing-history exemption.
 - **Security:** Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 - **Community:** Participation follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
 

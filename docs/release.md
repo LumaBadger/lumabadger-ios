@@ -31,9 +31,10 @@ Check the [device QA list](../ROADMAP.md#8-p1-release-qa) with a paired RC1
 upgrade and a fresh install. Confirm the deployed support and privacy pages
 open from Settings → About before distributing the candidate.
 
-Review the [candidate notes](../CHANGELOG.md) and check each PR commit for
-DCO sign-off before merging `release/1.0.0-rc.2` into `master`. Preserve
-sign-off on the merge result. Wait for green CI on the merged commit and
+Review the [candidate notes](../CHANGELOG.md) and check new commits against
+the [DCO policy](../CONTRIBUTING.md#developer-certificate-of-origin-dco).
+Existing RC2 history is exempt. Preserve sign-offs when merging
+`release/1.0.0-rc.2` into `master`. Wait for green CI on the merged commit and
 confirm the matching server candidate installs from PyPI. Record both SHAs
 and tag the tested iOS commit on `master` as `v1.0.0-rc.2`. Verify the
 unsigned device build reports version `1.0.0` and the expected build number.

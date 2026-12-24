@@ -7,32 +7,33 @@ the contribution workflow, local setup, and the developer certificate we require
 
 Participation is governed by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-## License of Contributions
-
-The project is licensed under the [Apache License 2.0](LICENSE). By submitting a
-contribution, you agree that it is your original work and that it may be
-distributed under the same license (inbound = outbound).
-
 ## Developer Certificate of Origin (DCO)
 
-This project uses the Developer Certificate of Origin, version 1.1. There is no
-CLA and no copyright assignment. Every commit must be signed off, which certifies
-that you have the right to submit the work under the project license.
+Every new contribution commit requires a sign-off under the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/).
+This applies to maintainers and contributors, including documentation changes
+and new RC2 fixes. By signing off, you certify that you have the right to
+submit the contribution under the [Apache License 2.0](LICENSE). No separate
+contributor agreement or copyright assignment is required.
 
-Sign off with `-s`:
+**Existing history is exempt.** The RC2 history through
+`908e0324893c6fbe0eaa0afa0f28f7d9abba710e` (inclusive) may be merged
+and released as-is. Do not rewrite existing commits to add retroactive
+sign-offs. Review only new commits for compliance.
 
 ```bash
-git commit -s -m "Fix playback retry after stall"
+git commit -s -m "Update the installation guide"
 ```
 
-That appends a trailer using your configured Git identity:
+Git adds a public trailer using your configured name and email address:
 
-```
+```text
 Signed-off-by: Your Name <you@example.com>
 ```
 
-The full DCO text you are certifying is reproduced at the end of this file.
-Commits without a valid sign-off are not merged.
+Check the identity before committing. Sign off only for yourself. Reviewers
+should check new commits before merging. Preserve sign-offs when squashing
+and sign off the resulting commit. The full certificate appears below.
 
 ## Local Setup
 
@@ -105,7 +106,7 @@ When the contract changes:
 
 Use an imperative subject line of about 50 characters, for example
 "Classify download storage failures". Add a body when the reason is not obvious.
-Sign off every commit.
+Sign off new commits as described in the [DCO policy](#developer-certificate-of-origin-dco).
 
 ## Reporting Problems and Security Issues
 

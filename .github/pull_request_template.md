@@ -9,4 +9,4 @@ Describe what changed, the affected devices and any migration or recovery steps.
 - [ ] Documented device checks, including offline and reconnect behavior where relevant.
 - [ ] Reviewed privacy, permissions, signing, StoreKit and App Review impact.
 - [ ] Updated user-facing docs, the roadmap and the Unreleased changelog where applicable.
-- [ ] Signed off all commits under the DCO.
+- [ ] All new commits have DCO sign-offs. Existing history is exempt as described in CONTRIBUTING.md.
