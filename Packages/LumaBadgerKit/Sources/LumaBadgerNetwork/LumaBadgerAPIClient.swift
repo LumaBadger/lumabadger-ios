@@ -89,15 +89,18 @@ public struct ClientPlaybackCapabilities: Encodable, Sendable {
 public struct LumaBadgerAPIClient: Sendable {
     public let configuration: APIConfiguration
     private let session: URLSession
+    private let requestTimeout: TimeInterval
     private let onUnauthorized: (@Sendable () -> Void)?
 
     public init(
         configuration: APIConfiguration,
         session: URLSession = .shared,
+        requestTimeout: TimeInterval = 30,
         onUnauthorized: (@Sendable () -> Void)? = nil
     ) {
         self.configuration = configuration
         self.session = session
+        self.requestTimeout = requestTimeout
         self.onUnauthorized = onUnauthorized
     }
 
@@ -637,7 +640,7 @@ public struct LumaBadgerAPIClient: Sendable {
         var request = URLRequest(url: try url(path: path, query: query))
         request.httpMethod = method
         request.httpBody = body
-        request.timeoutInterval = 30
+        request.timeoutInterval = requestTimeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = configuration.token, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

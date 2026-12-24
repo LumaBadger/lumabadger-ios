@@ -127,11 +127,71 @@ final class UnsupportedServerConnectionTests: XCTestCase {
         XCTAssertLessThan(elapsed, .seconds(3))
     }
 
+    func testFailedSourceValidationIsRecordedWhenFallbackWins() async {
+        UnsupportedServerStubURLProtocol.handler = { request in
+            if request.url?.path == "/api/v1/server/endpoints" {
+                return try Self.stubResponse(for: request, capabilityVersion: 6)
+            }
+            XCTAssertEqual(request.timeoutInterval, 4)
+            if request.url?.path == "/api/v1/sources" {
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer abc123")
+                if request.url?.host == "broken.local" {
+                    return try Self.response(for: request, status: 503, json: "{}")
+                }
+            } else {
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            }
+            return try Self.stubResponse(for: request, capabilityVersion: 6)
+        }
+        let local = ServerEndpoint(url: URL(string: "http://broken.local")!, kind: .bonjour)
+        let remote = ServerEndpoint(url: URL(string: "https://media.test")!, kind: .external)
+        let bookmark = ServerBookmark(
+            name: "Media", baseURL: local.url, endpoints: [local, remote], serverID: "server-a"
+        )
+        let environment = AppEnvironment(database: nil, tokenStore: UnsupportedServerStubTokenStore())
+        environment.sessionProvider = { configuration in
+            XCTAssertEqual(configuration.timeoutIntervalForResource, 6)
+            configuration.protocolClasses = [UnsupportedServerStubURLProtocol.self]
+            return URLSession(configuration: configuration)
+        }
+        await environment.connect(to: bookmark)
+        XCTAssertEqual(environment.activeServer?.baseURL, remote.url)
+        XCTAssertNotNil(environment.activeServer?.endpoints.first { $0.id == local.id }?.lastFailedAt)
+        XCTAssertNotNil(environment.activeServer?.activeEndpoint?.lastSucceededAt)
+    }
+
+    func testSourceValidationDistinguishesTimeoutFromRevocation() async {
+        for revoked in [false, true] {
+            UnsupportedServerStubURLProtocol.handler = { request in
+                if request.url?.path == "/api/v1/sources" {
+                    if revoked { return try Self.response(for: request, status: 401, json: "{}") }
+                    throw URLError(.timedOut)
+                }
+                return try Self.stubResponse(for: request, capabilityVersion: 6)
+            }
+            let environment = AppEnvironment(database: nil, tokenStore: UnsupportedServerStubTokenStore())
+            environment.sessionProvider = { configuration in
+                configuration.protocolClasses = [UnsupportedServerStubURLProtocol.self]
+                return URLSession(configuration: configuration)
+            }
+            let bookmark = ServerBookmark(
+                name: "Media", baseURL: URL(string: "https://media.test")!, serverID: "server-a"
+            )
+            await environment.connect(to: bookmark)
+            XCTAssertFalse(environment.isConnected)
+            XCTAssertNil(environment.client)
+            XCTAssertEqual(environment.needsRePairing, revoked)
+        }
+    }
+
     private static func stubResponse(
         for request: URLRequest,
         capabilityVersion: Int
     ) throws -> (HTTPURLResponse, Data) {
         let path = request.url?.path ?? ""
+        if path == "/api/v1/sources" {
+            return try response(for: request, status: 200, json: "[]")
+        }
         if path == "/api/v1/auth/pair" {
             let body = """
             {

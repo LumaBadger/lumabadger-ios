@@ -484,6 +484,8 @@ public final class AppEnvironment {
                     to: pending, on: bookmark, token: token,
                     preferredEndpointID: preferredEndpointID
                 )
+                // Apply every completed failure to the winning snapshot before saving.
+                if let success = race.success { bookmark = success.bookmark }
                 for endpoint in race.failedEndpoints {
                     bookmark.recordEndpointResult(id: endpoint.id, succeeded: false)
                 }
@@ -493,7 +495,6 @@ public final class AppEnvironment {
                 switch race.result {
                 case .success:
                     guard let success = race.success else { break connectionLoop }
-                    bookmark = success.bookmark
                     if bookmark.bonjourServiceName == nil,
                        let discovered = discoveredServers.first(where: { $0.serverID == success.info.serverID }) {
                         bookmark.bonjourServiceName = discovered.serviceName
@@ -791,18 +792,15 @@ public final class AppEnvironment {
                 return .identityMismatch
             }
 
+            if let token {
+                // Keep speculative requests isolated from the active client's
+                // unauthorized handler. Only send credentials after identity matches.
+                guard bookmark.serverID != nil else { return .identityMismatch }
+                _ = try await makeProbeClient(baseURL: endpoint.url, token: token).sources()
+            }
             let client = makeClient(
                 configuration: APIConfiguration(baseURL: endpoint.url, token: token)
             )
-            if token != nil {
-                do {
-                    _ = try await client.sources()
-                } catch let error as APIError where error.isUnauthorized {
-                    return .unauthorized(error)
-                } catch {
-                    // Some servers expose playback without source browsing.
-                }
-            }
 
             var connected = bookmark
             _ = connected.setActiveEndpoint(id: endpoint.id)
@@ -849,13 +847,14 @@ public final class AppEnvironment {
         )
     }
 
-    private func makeProbeClient(baseURL: URL) -> LumaBadgerAPIClient {
+    private func makeProbeClient(baseURL: URL, token: String? = nil) -> LumaBadgerAPIClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 4
         configuration.timeoutIntervalForResource = 6
         return LumaBadgerAPIClient(
-            configuration: APIConfiguration(baseURL: baseURL),
-            session: sessionProvider(configuration)
+            configuration: APIConfiguration(baseURL: baseURL, token: token),
+            session: sessionProvider(configuration),
+            requestTimeout: configuration.timeoutIntervalForRequest
         )
     }
 

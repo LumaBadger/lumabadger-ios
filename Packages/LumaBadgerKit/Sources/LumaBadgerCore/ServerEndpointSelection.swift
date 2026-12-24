@@ -58,7 +58,7 @@ public enum ServerEndpointSelection {
     ) -> (group: Int, date: TimeInterval, kind: Int) {
         let kind = kindRank(endpoint.kind, context: context)
 
-        if let succeeded = endpoint.lastSucceededAt {
+        if let succeeded = endpoint.lastSucceededAt, succeeded > (endpoint.lastFailedAt ?? .distantPast) {
             return (0, -succeeded.timeIntervalSince1970, kind)
         }
         if let failed = endpoint.lastFailedAt {
