@@ -129,9 +129,6 @@ final class UnsupportedServerConnectionTests: XCTestCase {
 
     func testFailedSourceValidationIsRecordedWhenFallbackWins() async {
         UnsupportedServerStubURLProtocol.handler = { request in
-            if request.url?.path == "/api/v1/server/endpoints" {
-                return try Self.stubResponse(for: request, capabilityVersion: 6)
-            }
             XCTAssertEqual(request.timeoutInterval, 4)
             if request.url?.path == "/api/v1/sources" {
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer abc123")
@@ -182,6 +179,41 @@ final class UnsupportedServerConnectionTests: XCTestCase {
             XCTAssertNil(environment.client)
             XCTAssertEqual(environment.needsRePairing, revoked)
         }
+    }
+
+    func testOptionalDiscoveryCannotReplaceANewerConnection() async {
+        UnsupportedServerStubURLProtocol.handler = { request in
+            try Self.stubResponse(for: request, capabilityVersion: 6)
+        }
+        let environment = AppEnvironment(database: nil, tokenStore: UnsupportedServerStubTokenStore())
+        environment.sessionProvider = { configuration in
+            configuration.protocolClasses = [UnsupportedServerStubURLProtocol.self]
+            return URLSession(configuration: configuration)
+        }
+        let first = ServerBookmark(name: "First", baseURL: URL(string: "https://first.test")!, serverID: "server-a")
+        let second = ServerBookmark(name: "Second", baseURL: URL(string: "https://second.test")!, serverID: "server-a")
+        let response = ServerEndpointsResponse(serverID: "server-a", endpoints: [
+            AdvertisedServerEndpoint(url: "https://extra.test", kind: "external", label: "Extra")
+        ])
+        var lookupCount = 0
+        environment.endpointLookup = { [weak environment] _ in
+            lookupCount += 1
+            if lookupCount == 1 {
+                await environment?.connect(to: second)
+            }
+            return .advertised(response)
+        }
+        await environment.connect(to: first)
+        XCTAssertEqual(lookupCount, 0)
+        XCTAssertEqual(environment.activeServer?.id, first.id)
+        await environment.refreshConnection()
+        XCTAssertEqual(lookupCount, 1)
+        XCTAssertEqual(environment.activeServer?.id, second.id)
+        XCTAssertEqual(environment.client?.baseURL, second.baseURL)
+        XCTAssertEqual(environment.activeServer?.endpoints.count, 1)
+        await environment.refreshAdvertisedEndpoints()
+        XCTAssertEqual(environment.activeServer?.endpoints.count, 2)
+        XCTAssertEqual(environment.activeServer?.baseURL, second.baseURL)
     }
 
     private static func stubResponse(

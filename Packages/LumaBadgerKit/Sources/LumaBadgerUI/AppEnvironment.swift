@@ -133,6 +133,14 @@ public final class AppEnvironment {
     private var connectionTaskID: UUID?
     private var connectionGeneration = 0
 
+    /// A new connection, including a reconnect to the same server, starts a
+    /// fresh SwiftUI task for optional address discovery.
+    public var connectedGeneration: Int? { isConnected ? connectionGeneration : nil }
+
+    var endpointLookup: (LumaBadgerAPIClient) async -> AdvertisedEndpointLookup.Outcome = {
+        await AdvertisedEndpointLookup.lookup(using: $0)
+    }
+
     /// Replaces the default 512 KB memory / 10 MB disk cache with limits
     /// suitable for browsing a media library.
     private static let sharedURLCacheConfigured: Void = {
@@ -456,6 +464,7 @@ public final class AppEnvironment {
         if bookmark.serverID == nil, token != nil,
            let manual = bookmark.endpoints.first(where: { $0.kind == .manual }) {
             if let info = try? await makeProbeClient(baseURL: manual.url).serverInfo() {
+                guard generation == connectionGeneration, !Task.isCancelled else { return }
                 bookmark.serverID = info.serverID
                 try? repository?.save(bookmark)
                 reloadBookmarks()
@@ -504,9 +513,6 @@ public final class AppEnvironment {
                     self.client = success.client
                     downloads?.updateClient(success.client, serverID: success.info.serverID)
                     self.updateServerInfo(success.info)
-                    bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: success.client)
-
-                    guard generation == connectionGeneration else { return }
                     try? repository?.save(bookmark)
                     try? repository?.markUsed(id: bookmark.id)
                     reloadBookmarks()
@@ -597,40 +603,45 @@ public final class AppEnvironment {
     /// connection is no longer usable. Call when the app becomes active or
     /// when the network path changes.
     public func refreshConnection() async {
-        guard !needsRePairing, let bookmark = activeServer else { return }
+        guard let generation = connectedGeneration, let bookmark = activeServer else { return }
+        let refreshed = await refreshingBonjourEndpoints(for: bookmark) ?? bookmark
+        guard isCurrent(bookmark, generation: generation) else { return }
 
-        var refreshed = await refreshingBonjourEndpoints(for: bookmark) ?? bookmark
-        if let client {
-            refreshed = await mergingAdvertisedEndpoints(into: refreshed, using: client)
-        }
-
-        if refreshed != bookmark {
-            try? repository?.save(refreshed)
-            reloadBookmarks()
-            activeServer = refreshed
-            if case .connected = connectionState {
-                connectionState = .connected(refreshed)
+        do {
+            let info = try await makeProbeClient(baseURL: bookmark.baseURL).serverInfo()
+            guard isCurrent(bookmark, generation: generation) else { return }
+            guard bookmark.serverID == nil || bookmark.serverID == info.serverID else {
+                throw AppEnvironmentError.serverIdentityMismatch
             }
+            updateServerInfo(info)
+            persistRefresh(refreshed)
+            await refreshAdvertisedEndpoints()
+        } catch {
+            guard isCurrent(bookmark, generation: generation) else { return }
+            await connect(to: refreshed, silently: true)
         }
+    }
 
-        if case .connected = connectionState, let client {
-            do {
-                let info = try await client.serverInfo()
-                updateServerInfo(info)
-                return
-            } catch {
-                // Fall through and reconnect through the refreshed candidates.
-            }
-        }
+    /// Optional discovery must never delay the switcher or overwrite later edits.
+    public func refreshAdvertisedEndpoints() async {
+        guard let generation = connectedGeneration, let bookmark = activeServer,
+              let client, client.configuration.token != nil,
+              let identity = bookmark.serverID, identity == serverInfo?.serverID else { return }
+        let updated = await mergingAdvertisedEndpoints(into: bookmark, using: client)
+        guard isCurrent(bookmark, generation: generation) else { return }
+        persistRefresh(updated)
+    }
 
-        let shouldReconnect: Bool
-        if case .failed = connectionState {
-            shouldReconnect = true
-        } else {
-            shouldReconnect = isConnected
-        }
-        guard shouldReconnect else { return }
-        await connect(to: refreshed, silently: true)
+    private func isCurrent(_ bookmark: ServerBookmark, generation: Int) -> Bool {
+        !Task.isCancelled && connectedGeneration == generation && activeServer == bookmark
+    }
+
+    private func persistRefresh(_ bookmark: ServerBookmark) {
+        guard bookmark != activeServer else { return }
+        try? repository?.save(bookmark)
+        reloadBookmarks()
+        activeServer = bookmark
+        connectionState = .connected(bookmark)
     }
 
     /// Refreshes the advertised server capabilities without reconnecting.
@@ -640,8 +651,10 @@ public final class AppEnvironment {
     /// ability to transcode. The download manager reports that condition and
     /// this refresh picks up the new list.
     public func refreshServerInfo() async {
-        guard case .connected = connectionState, let client else { return }
-        guard let info = try? await client.serverInfo() else { return }
+        guard let generation = connectedGeneration, let bookmark = activeServer, let client,
+              let info = try? await client.serverInfo(),
+              isCurrent(bookmark, generation: generation),
+              bookmark.serverID == nil || bookmark.serverID == info.serverID else { return }
         updateServerInfo(info)
     }
 
@@ -660,9 +673,11 @@ public final class AppEnvironment {
         using client: LumaBadgerAPIClient,
         bookmark: ServerBookmark
     ) async throws -> ServerInfo? {
+        let generation = connectionGeneration
         do {
             return try await client.serverInfo()
         } catch let error as APIError where error.isUnsupportedServer {
+            guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
             unsupportedServerBookmark = bookmark
             connectionState = .unsupportedServer(error.localizedDescription)
             banner = nil
@@ -822,11 +837,15 @@ public final class AppEnvironment {
         await connect(to: bookmark, silently: true)
     }
 
-    public func disconnect() {
+    private func invalidateConnectionAttempts() {
         connectionGeneration += 1
         connectionTask?.cancel()
         connectionTask = nil
         connectionTaskID = nil
+    }
+
+    public func disconnect() {
+        invalidateConnectionAttempts()
         client = nil
         downloads?.updateClient(nil, serverID: nil)
         serverInfo = nil
@@ -837,11 +856,14 @@ public final class AppEnvironment {
     }
 
     private func makeClient(configuration: APIConfiguration) -> LumaBadgerAPIClient {
-        LumaBadgerAPIClient(
+        let generation = connectionGeneration
+        return LumaBadgerAPIClient(
             configuration: configuration,
             onUnauthorized: { [weak self] in
                 Task { @MainActor in
-                    self?.handleUnauthorized()
+                    guard let self, self.connectedGeneration == generation,
+                          self.client?.configuration == configuration else { return }
+                    self.handleUnauthorized()
                 }
             }
         )
@@ -983,8 +1005,10 @@ public final class AppEnvironment {
         deviceName: String? = nil
     ) async throws {
         let deviceName = resolvedDeviceName(deviceName)
+        let generation = connectionGeneration
         let pairingClient = LumaBadgerAPIClient(configuration: APIConfiguration(baseURL: baseURL))
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
+        guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
 
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedName = trimmedName.isEmpty ? (baseURL.host ?? "LumaBadger") : trimmedName
@@ -1015,10 +1039,8 @@ public final class AppEnvironment {
         bookmark.deviceID = response.id
         bookmark.lastUsedAt = Date()
 
-        let client = makeClient(
-            configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
-        )
-        let info = try await readServerInfo(using: client, bookmark: bookmark)
+        let info = try await readServerInfo(using: pairingClient, bookmark: bookmark)
+        guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
         guard PairingServerIdentity.isConsistent(
             pairingServerID: response.serverID,
             probedServerID: info?.serverID
@@ -1032,13 +1054,14 @@ public final class AppEnvironment {
         )
 
         try tokenStore.saveToken(response.clientToken, for: bookmark.id)
-
+        try repository?.save(bookmark)
+        invalidateConnectionAttempts()
+        let client = makeClient(
+            configuration: APIConfiguration(baseURL: baseURL, token: response.clientToken)
+        )
         self.client = client
         downloads?.updateClient(client, serverID: bookmark.serverID)
         updateServerInfo(info)
-        bookmark = await mergingAdvertisedEndpoints(into: bookmark, using: client)
-
-        try repository?.save(bookmark)
         reloadBookmarks()
         activeServer = bookmark
         needsRePairing = false
@@ -1055,16 +1078,16 @@ public final class AppEnvironment {
         deviceName: String? = nil
     ) async throws {
         let deviceName = resolvedDeviceName(deviceName)
+        let generation = connectionGeneration
         let pairingClient = LumaBadgerAPIClient(configuration: APIConfiguration(baseURL: bookmark.baseURL))
         let response = try await pairingClient.pair(pin: pin, deviceName: deviceName)
+        guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
         var updated = bookmark
         updated.deviceID = response.id
         updated.lastUsedAt = Date()
 
-        let client = makeClient(
-            configuration: APIConfiguration(baseURL: updated.baseURL, token: response.clientToken)
-        )
-        let info = try await readServerInfo(using: client, bookmark: updated)
+        let info = try await readServerInfo(using: pairingClient, bookmark: updated)
+        guard generation == connectionGeneration, !Task.isCancelled else { throw CancellationError() }
         guard PairingServerIdentity.isConsistent(
             pairingServerID: response.serverID,
             probedServerID: info?.serverID
@@ -1078,13 +1101,14 @@ public final class AppEnvironment {
         )
 
         try tokenStore.saveToken(response.clientToken, for: updated.id)
-
+        try repository?.save(updated)
+        invalidateConnectionAttempts()
+        let client = makeClient(
+            configuration: APIConfiguration(baseURL: updated.baseURL, token: response.clientToken)
+        )
         self.client = client
         downloads?.updateClient(client, serverID: updated.serverID)
         updateServerInfo(info)
-        updated = await mergingAdvertisedEndpoints(into: updated, using: client)
-
-        try repository?.save(updated)
         reloadBookmarks()
         activeServer = updated
         needsRePairing = false
@@ -1099,7 +1123,7 @@ public final class AppEnvironment {
         into bookmark: ServerBookmark,
         using client: LumaBadgerAPIClient
     ) async -> ServerBookmark {
-        switch await AdvertisedEndpointLookup.lookup(using: client) {
+        switch await endpointLookup(client) {
         case .advertised(let response):
             return AdvertisedEndpointMerger.merged(into: bookmark, advertised: response)
         case .noneAdvertised:

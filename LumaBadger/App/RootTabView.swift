@@ -22,6 +22,9 @@ struct RootTabView: View {
                     Label("Settings", systemImage: "gearshape")
                 }
         }
+        .task(id: app.connectedGeneration) {
+            await app.refreshAdvertisedEndpoints()
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task {
