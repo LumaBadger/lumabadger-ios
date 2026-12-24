@@ -6,9 +6,10 @@
   LumaBadger Player in App Store Connect and select the new identifier before upload.
 - Configure Buy a Coffee (`lumabadger.tip.coffee`, US $9.99) and Year of Coffee
   (`lumabadger.tip.annual`, US $99) as consumables. Test both in the sandbox.
-- Verify public access to [privacy](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/privacy.md)
-  and [support](https://github.com/LumaBadger/lumabadger-ios/blob/master/docs/support.md)
-  after merging to master and restoring public visibility.
+- Verify public access to [privacy](https://lumabadger.org/privacy/)
+  and [support](https://lumabadger.org/support/)
+  after the server repository deploys GitHub Pages from `master`. Confirm
+  the support mailbox receives mail before submitting the app.
 - Recheck branch protections and Actions after transfer. Test fresh discovery,
   pairing and downloads on a device. The unsigned tag build requires a separate
   signed archive for TestFlight.
@@ -43,6 +44,12 @@ or upload in this workflow. Project version values are local defaults.
 The release workflow compares the bundled `THIRD_PARTY_NOTICES.md` with the
 [repository copy](../THIRD_PARTY_NOTICES.md). Keep dependency notices above
 the “Updating This File” heading, where the app stops displaying the document.
+
+Before pairing a server, open **Settings → About → Privacy Policy** and
+**Settings → About → Support**. Verify both pages are readable and the
+support contact opens a draft addressed to the correct recipient. Check the
+public URLs in App Store Connect from a signed-out browser.
+
 During device QA, open **Settings → About → Third-Party Licenses** in airplane
 mode and verify that the full GRDB copyright and MIT terms are readable.
 

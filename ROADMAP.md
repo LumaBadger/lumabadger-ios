@@ -200,7 +200,7 @@ xcodebuild archive \
 - [x] Audit for required-reason APIs such as `UserDefaults`, file timestamps, and disk-space checks.
 - [x] Set `ITSAppUsesNonExemptEncryption` to `NO` if only standard HTTPS is used.
 - [x] Audit third-party dependencies (for example GRDB) for privacy manifests.
-- [ ] Publish the prepared [privacy policy](docs/privacy.md) and [support page](docs/support.md).
+- [ ] Verify public access to the [privacy policy](https://lumabadger.org/privacy/) and [support page](https://lumabadger.org/support/).
 - [ ] Complete App Store privacy nutrition labels.
 
 ---

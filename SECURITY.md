@@ -14,7 +14,7 @@ request, or discussion for a vulnerability.
 
 Preferred: use GitHub's private vulnerability reporting for this repository
 (Security tab, "Report a vulnerability"). If that is unavailable, email
-jesse@almanrode.com.
+support@lumabadger.org.
 
 Include, when you can:
 

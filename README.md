@@ -171,7 +171,7 @@ TabView
     ├── Saved servers and cache management
     ├── Clear watch history
     ├── "Support LumaBadger" (Tip Jar)
-    └── About → Third-Party Licenses
+    └── About → Privacy Policy, Support, Third-Party Licenses
 ```
 
 ---
@@ -217,4 +217,4 @@ When `contracts/openapi.yaml` changes, read the changelog, re-run the gap audit,
 
 ## Release and support
 
-[Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Privacy](docs/privacy.md) · [Support](docs/support.md) · [Unsigned builds and release setup](docs/release.md)
+[Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Privacy](https://lumabadger.org/privacy/) · [Support](https://lumabadger.org/support/) · [Unsigned builds and release setup](docs/release.md)
