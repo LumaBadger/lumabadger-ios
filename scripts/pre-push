@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# LumaBadger managed pre-push
+set -euo pipefail
+
+# Git supplies one line per ref. Finish reading before starting any builds.
+tags=()
+while read -r local_ref local_oid remote_ref _remote_oid; do
+  if [[ "$local_ref" != "(delete)" && "$remote_ref" == refs/tags/v* ]]; then
+    if [[ $(git rev-parse "$local_oid^{commit}") != "$(git rev-parse HEAD)" ]]; then
+      echo "Check out the release commit before pushing $remote_ref." >&2
+      exit 1
+    fi
+    tags+=("${remote_ref#refs/tags/}")
+  fi
+done
+
+if (( ${#tags[@]} == 0 )); then
+  exec make verify
+fi
+if (( ${#tags[@]} > 1 )); then
+  echo "Push one release tag at a time with its expected RUN_NUMBER." >&2
+  exit 1
+fi
+: "${RUN_NUMBER:?Set RUN_NUMBER to the expected iOS Release workflow run number before pushing a tag}"
+export TAG="${tags[0]}"
+exec make verify-release

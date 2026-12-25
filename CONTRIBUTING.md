@@ -50,6 +50,21 @@ and release version rules on every PR and push to master.
 For local unsigned device builds, version rules, hotfixes and the external
 signing checklist, see [Release setup](docs/release.md).
 
+## Local pre-push checks
+
+Run `make install-hooks` once per clone and again after hook changes.
+This installs a local copy of `scripts/pre-push` and preserves unrelated hooks.
+Every ordinary push runs `make verify` once against the current working tree.
+Check out the branch you intend to push and keep the tree clean for accurate
+results. A failed check stops the push.
+
+Pushing a `v*` tag runs `make verify-release` instead, which includes the
+development checks. Check out the tagged commit first. For Player, supply
+the expected iOS Release workflow run number, one tag per push. For example,
+`make verify-release TAG=v1.0.0-rc.3 RUN_NUMBER=3` tests build 1003 locally.
+When ready to publish a tag, set `RUN_NUMBER` in the environment of the
+Git push command. See [release setup](docs/release.md).
+
 ## Before You Open a Pull Request
 
 - Run the tests above; they must pass.
