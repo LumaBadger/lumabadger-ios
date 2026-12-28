@@ -20,7 +20,7 @@ contracts = File.expand_path(options[:contracts], repo)
 failures = []
 notes = []
 
-spec = YAML.safe_load(File.read(File.join(contracts, "openapi.yaml")), aliases: true)
+spec = YAML.safe_load(File.read(File.join(contracts, "openapi.yaml"), encoding: "UTF-8"), aliases: true)
 spec_version = spec.dig("info", "version").to_s
 paths = spec.fetch("paths", {})
 operations = paths.flat_map do |path, item|
@@ -32,10 +32,10 @@ operations = paths.flat_map do |path, item|
 end
 schemas = spec.dig("components", "schemas")&.keys&.sort || []
 
-changelog = File.read(File.join(contracts, "CHANGELOG.md"))
-status = File.read(File.join(contracts, "implementation-status.md"))
-gap_report = File.read(File.join(contracts, "gap-report.md"))
-contracts_readme = File.read(File.join(contracts, "README.md"))
+changelog = File.read(File.join(contracts, "CHANGELOG.md"), encoding: "UTF-8")
+status = File.read(File.join(contracts, "implementation-status.md"), encoding: "UTF-8")
+gap_report = File.read(File.join(contracts, "gap-report.md"), encoding: "UTF-8")
+contracts_readme = File.read(File.join(contracts, "README.md"), encoding: "UTF-8")
 
 version_sources = {
   "contracts/CHANGELOG.md" => changelog[/^##\s+v?(\d+\.\d+\.\d+)/, 1],
