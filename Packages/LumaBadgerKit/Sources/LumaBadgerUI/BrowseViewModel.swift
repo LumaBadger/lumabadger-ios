@@ -46,8 +46,8 @@ public final class BrowseViewModel {
     public var title: String {
         switch location {
         case let .path(path):
+            if path == "/" { return "Sources" }
             guard let listing else { return path }
-            if listing.path == "/" { return "Files" }
             return (listing.path as NSString).lastPathComponent
         case let .source(_, name), let .directory(_, name):
             return name
